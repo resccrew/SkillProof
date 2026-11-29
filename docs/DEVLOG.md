@@ -314,3 +314,7 @@ Known gaps / follow-ups:
 - Manual score adjustment, AI grading of open questions and the "AI-written text" signal are
   Sprint 5 scope and not touched here; `closed_points`/`closed_max_points` only ever cover
   single/multiple questions.
+
+## Sprint 3 fix: CORS header for candidate sessions
+- Found during a browser run against the live backend: the browser blocked `X-Session-Token` (not in the CORS allow-list), so autosave, resume and event batches never reached the server. API tests with a Python client did not show it.
+- Fix: `CORS_ALLOW_HEADERS` extends the defaults with `x-session-token`; regression test `test_preflight_allows_session_token_header`.
