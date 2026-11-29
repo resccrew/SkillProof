@@ -210,7 +210,7 @@ class AssessmentInvitationListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         return Invitation.objects.filter(assessment=self.get_assessment()).select_related(
-            "candidate", "assessment"
+            "candidate", "assessment", "session"
         )
 
     def perform_create(self, serializer):
@@ -223,7 +223,7 @@ class InvitationListView(generics.ListAPIView):
     def get_queryset(self):
         queryset = Invitation.objects.filter(
             assessment__organization=self.request.user.organization
-        ).select_related("candidate", "assessment")
+        ).select_related("candidate", "assessment", "session")
         return filter_by_status(queryset, self.request.query_params.get("status"))
 
 

@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "django_celery_results",
     "users",
     "assessments",
+    "candidate_sessions",
 ]
 
 MIDDLEWARE = [

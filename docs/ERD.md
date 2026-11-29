@@ -1,9 +1,10 @@
 # SkillProof — data model (ERD draft)
 
-Status: **updated with the Sprint 1-2 contract amendments.** In code: `Organization`, `User`
-(`backend/src/users`) and `Candidate`, `Assessment`, `Section`, `Question`, `AnswerVariant`,
-`Invitation` (`backend/src/assessments`).
-`CandidateSession`, `Answer`, `VideoAnswer`, `Report` are still the plan for Sprints 3–5.
+Status: **updated with the Sprint 3 contract.** In code: `Organization`, `User`
+(`backend/src/users`); `Candidate`, `Assessment`, `Section`, `Question`, `AnswerVariant`,
+`Invitation` (`backend/src/assessments`); `CandidateSession`, `Answer`, `FraudEvent`
+(`backend/src/candidate_sessions`).
+`VideoAnswer`, `Report` are still the plan for Sprints 4–5.
 
 ```mermaid
 erDiagram
@@ -17,11 +18,10 @@ erDiagram
     QUESTION ||--o{ ANSWER_VARIANT : "has (closed questions)"
     ASSESSMENT ||--o{ INVITATION : "sent for"
     CANDIDATE ||--o{ INVITATION : receives
-    INVITATION ||--o| CANDIDATE_SESSION : "starts (Sprint 3)"
-    ASSESSMENT ||--o{ CANDIDATE_SESSION : "taken in"
-    CANDIDATE ||--o{ CANDIDATE_SESSION : takes
+    INVITATION ||--o| CANDIDATE_SESSION : starts
     CANDIDATE_SESSION ||--o{ ANSWER : records
     QUESTION ||--o{ ANSWER : "answered by"
+    CANDIDATE_SESSION ||--o{ FRAUD_EVENT : logs
     CANDIDATE_SESSION ||--o{ VIDEO_ANSWER : records
     QUESTION ||--o{ VIDEO_ANSWER : "answered by"
     CANDIDATE_SESSION ||--o| REPORT : produces
@@ -97,25 +97,40 @@ erDiagram
     }
     CANDIDATE_SESSION {
         bigint id PK
-        bigint assessment_id FK
-        bigint candidate_id FK
-        uuid invite_token UK
-        enum status "invited | started | submitted | expired | graded"
+        bigint invitation_id FK "OneToOne, single-use"
+        string session_token UK "secrets.token_urlsafe(32), sent as X-Session-Token"
+        enum status "in_progress | submitted | expired | interrupted"
+        bigint current_question_id FK "nullable, null once finished"
+        datetime question_started_at "nullable, server-side per-question timer anchor"
+        datetime last_heartbeat_at "nullable, >=60s stale => interrupted"
         datetime started_at
-        datetime submitted_at
-        datetime expires_at
-        json fraud_events "tab-switch, paste, timing"
-        float risk_score
+        datetime submitted_at "nullable"
+        int closed_points "nullable, set on submit/expire"
+        int closed_max_points "nullable, set on submit/expire"
+        int risk_score "sum of FraudEvent.weight, cached"
+        enum risk_level "low | medium | high, cached"
     }
     ANSWER {
         bigint id PK
         bigint session_id FK
         bigint question_id FK
-        json selected_variant_ids
         text text
-        float points
-        float ai_written_score
-        datetime answered_at
+        json variant_ids
+        bool locked "true once advanced past"
+        datetime locked_at "nullable"
+        int points_awarded "nullable, closed questions only"
+        bool is_correct "nullable, closed questions only, never sent to the candidate"
+        datetime created_at
+        datetime updated_at
+    }
+    FRAUD_EVENT {
+        bigint id PK
+        bigint session_id FK
+        string type "tab_hidden | window_blur | fullscreen_exit | paste | copy | contextmenu | typing_burst | fast_typing | no_face | multiple_faces"
+        datetime ts "candidate-reported, from the batch payload"
+        json payload
+        int weight "resolved server-side from type at write time"
+        datetime created_at
     }
     VIDEO_ANSWER {
         bigint id PK
@@ -156,3 +171,18 @@ erDiagram
   (computed at read time; no background job yet).
 - Question field names follow the API contract (`text`, `points`), not the Sprint 1 draft
   (`prompt`, `max_points`). Question type `video` was dropped; the section `kind` marks video.
+- **Candidate session (Sprint 3 decision).** `CandidateSession` hangs off `Invitation`
+  one-to-one (not off `Assessment`/`Candidate` directly as the Sprint 1 draft sketched), since the
+  invitation already carries that pair and enforces single-use. The candidate authenticates with
+  a separate `session_token` (header `X-Session-Token`), independent from the invitation `token`,
+  so a leaked invite link cannot replay an in-progress session.
+  Navigation is server-driven and one-way: `current_question_id` plus a per-question
+  `question_started_at` anchor are the only state; "no going back" falls out of there being no
+  action that moves the pointer backwards. An unanswered or timed-out question is still locked
+  and graded (0 points for closed types) when its time elapses.
+  Per-question timers use `Question.time_limit_seconds` when set, otherwise an equal share of the
+  owning `Section.time_limit_minutes` across that section's questions; the assessment-level
+  `time_limit_minutes` is enforced independently and expires the whole session.
+  `FraudEvent.weight` is resolved from the event `type` at write time (not recomputed later), so
+  historic events keep their original weight even if the weight table changes; `risk_score`/
+  `risk_level` on the session are a cache recomputed after each event batch and on read.
