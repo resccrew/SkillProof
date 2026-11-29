@@ -6,6 +6,9 @@ export type Paginated<T> = { count: number; next: string | null; previous: strin
 export type AssessmentStatus = "draft" | "published";
 export type GradeThresholds = { junior: number; middle: number; senior: number };
 
+/** Contract amendment: default grade thresholds for a new assessment. */
+export const DEFAULT_GRADE_THRESHOLDS: GradeThresholds = { junior: 50, middle: 70, senior: 85 };
+
 export type Assessment = {
   id: number;
   title: string;
@@ -29,7 +32,7 @@ export type Section = {
 
 export type AssessmentDetail = Assessment & { sections: Section[] };
 
-export type QuestionType = "single" | "multiple" | "open";
+export type QuestionType = "single" | "multiple" | "open" | "video";
 export type Variant = { id?: number; text: string; is_correct: boolean };
 export type RubricItem = { criterion: string; max_points: number };
 export type Question = {
@@ -38,11 +41,18 @@ export type Question = {
   type: QuestionType;
   points: number;
   order: number;
+  /** Contract amendment: optional per-question timer, null = no limit. */
+  time_limit_seconds: number | null;
   rubric: RubricItem[];
   variants: Variant[];
 };
 
-export type InvitationStatus = "invited" | "started" | "submitted" | "expired";
+/** Video questions carry neither variants nor a rubric. */
+export function isVideoQuestion(type: QuestionType): boolean {
+  return type === "video";
+}
+
+export type InvitationStatus = "invited" | "started" | "submitted" | "expired" | "interrupted";
 export type Candidate = { email: string; name: string };
 export type Invitation = {
   id: number;
@@ -52,9 +62,15 @@ export type Invitation = {
   status: InvitationStatus;
   expires_at: string;
   assessment_title?: string;
+  /** Contract amendment: whether the invite e-mail was actually sent. */
+  email_sent?: boolean;
 };
 
 export type PublicInvite = { assessment_title: string; time_limit_minutes: number; status: InvitationStatus };
+
+/** Contract amendment: expires_in_days on invitation create, default 7, max 30. */
+export const DEFAULT_EXPIRES_IN_DAYS = 7;
+export const MAX_EXPIRES_IN_DAYS = 30;
 
 export type AssessmentWrite = Partial<
   Pick<Assessment, "title" | "description" | "time_limit_minutes" | "grade_thresholds" | "status">
@@ -89,6 +105,9 @@ export const assessmentsApi = {
     request<Section>(`/assessments/${assessmentId}/sections/`, json("POST", payload)),
   updateSection: (id: number, payload: SectionWrite) => request<Section>(`/sections/${id}/`, json("PATCH", payload)),
   removeSection: (id: number) => del(`/sections/${id}/`),
+  /** Contract amendment: order sections by list position. */
+  reorderSections: (assessmentId: number, ids: number[]) =>
+    request<unknown>(`/assessments/${assessmentId}/sections/reorder/`, json("POST", { ids })),
 
   listQuestions: (sectionId: number) => request<Question[] | Paginated<Question>>(`/sections/${sectionId}/questions/`),
   createQuestion: (sectionId: number, payload: QuestionWrite) =>
@@ -96,16 +115,21 @@ export const assessmentsApi = {
   updateQuestion: (id: number, payload: QuestionWrite) =>
     request<Question>(`/questions/${id}/`, json("PATCH", payload)),
   removeQuestion: (id: number) => del(`/questions/${id}/`),
+  /** Contract amendment: order questions within a section by list position. */
+  reorderQuestions: (sectionId: number, ids: number[]) =>
+    request<unknown>(`/sections/${sectionId}/questions/reorder/`, json("POST", { ids })),
 };
 
 export const invitationsApi = {
   listForAssessment: (assessmentId: number) =>
     request<Invitation[] | Paginated<Invitation>>(`/assessments/${assessmentId}/invitations/`),
-  create: (assessmentId: number, payload: { email: string; name?: string }) =>
+  create: (assessmentId: number, payload: { email: string; name?: string; expires_in_days?: number }) =>
     request<Invitation>(`/assessments/${assessmentId}/invitations/`, json("POST", payload)),
   list: (params: { status?: InvitationStatus | ""; page?: number } = {}) =>
     request<Paginated<Invitation>>(`/invitations/${query(params)}`),
   publicGet: (token: string) => request<PublicInvite>(`/invite/${encodeURIComponent(token)}/`),
+  /** Contract amendment: re-send the invitation e-mail. */
+  resend: (id: number) => request<Invitation>(`/invitations/${id}/resend/`, { method: "POST" }),
 };
 
 /** Nested list endpoints may or may not be paginated; accept both shapes. */

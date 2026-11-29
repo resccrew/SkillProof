@@ -54,6 +54,7 @@ export function AppLayout() {
         <div className="sidebar-user">
           <div className="who">
             <span className="name">{user?.company || user?.email}</span>
+            {user?.organization && <span className="org">{user.organization.name}</span>}
             <span className="email">{user?.email}</span>
           </div>
           <button className="btn btn-ghost btn-sm" onClick={logout}>

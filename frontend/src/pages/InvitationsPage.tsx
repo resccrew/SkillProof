@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { invitationsApi, type Invitation, type InvitationStatus } from "../api/assessments";
+import { filterByStatus, STATUS_FILTERS } from "../api/invitationFilters";
 import { InvitationRow } from "../components/InvitationRow";
 import { useI18n } from "../i18n";
-
-const FILTERS: (InvitationStatus | "")[] = ["", "invited", "started", "submitted", "expired"];
 
 export function InvitationsPage() {
   const { t } = useI18n();
@@ -22,13 +21,19 @@ export function InvitationsPage() {
       setLoading(false);
       if (!res.ok) return setError(true);
       setError(false);
-      setItems(res.data.results);
+      // Server already filters by ?status=; filterByStatus is a defensive no-op pass
+      // that also lets the UI work if the backend ever returns an unfiltered page.
+      setItems(filterByStatus(res.data.results, status));
       setHasNext(res.data.next !== null);
     });
     return () => {
       cancelled = true;
     };
   }, [status, page]);
+
+  function updateItem(updated: Invitation) {
+    setItems((cur) => cur.map((it) => (it.id === updated.id ? updated : it)));
+  }
 
   return (
     <div className="col gap-20">
@@ -39,7 +44,7 @@ export function InvitationsPage() {
         </div>
       </div>
       <div className="row gap-8 wrap" role="group" aria-label={t("candidates.filter")}>
-        {FILTERS.map((f) => (
+        {STATUS_FILTERS.map((f) => (
           <button
             key={f || "all"}
             className={status === f ? "chip is-on" : "chip"}
@@ -56,7 +61,10 @@ export function InvitationsPage() {
       <div className="panel">
         {loading && <div className="panel-body muted">{t("common.loading")}</div>}
         {!loading && items.length === 0 && <div className="panel-body muted">{t("invite.empty")}</div>}
-        {!loading && items.map((inv) => <InvitationRow key={inv.id} invitation={inv} showAssessment />)}
+        {!loading &&
+          items.map((inv) => (
+            <InvitationRow key={inv.id} invitation={inv} showAssessment onResent={updateItem} />
+          ))}
       </div>
       {(page > 1 || hasNext) && (
         <div className="row gap-10">

@@ -8,6 +8,9 @@ export type ApiResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; error: Record<string, unknown> };
 
+/** Contract amendment: every HR user belongs to an Organization. */
+export type Organization = { id: number; name: string };
+
 export type User = {
   id: number;
   email: string;
@@ -15,6 +18,7 @@ export type User = {
   last_name: string;
   company: string;
   role: "hr" | "admin";
+  organization?: Organization;
 };
 
 type Tokens = { access: string; refresh: string };
