@@ -1,0 +1,8 @@
+/* SkillProof-specific additions on top of tokens.css */
+.auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--off-white); }
+[data-theme="dark"] .auth-wrap { background: var(--bg); }
+.auth-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; padding: 32px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.form-error { padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(217,83,79,0.1); color: var(--status-odrzucona); font-size: 13px; }
+.wire-note { padding: 8px 12px; border: 1px dashed var(--line); border-radius: var(--radius-sm); color: var(--muted); font-size: 12px; }
+.candidate-wrap { max-width: 720px; margin: 0 auto; padding: 48px 24px; display: flex; flex-direction: column; gap: 20px; }
+.panel-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
