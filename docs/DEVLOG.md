@@ -158,3 +158,77 @@ Known gaps / follow-ups:
 - No background job marks `invited` invitations `expired`; it's still computed at read time.
 - Organization has no "invite a teammate" flow yet — every registration creates a brand-new
   organization; a shared-signup-link feature is not in this sprint's backlog.
+
+## 2026-11-29 — Sprint 3, candidate UI (cards 19-22, branch VH-19-candidate-ui)
+
+Built the full candidate-facing flow at `/t/:token` against the Sprint 3 session contract
+(`docs/API.md`, "Sprint 3 contract"), replacing the static placeholder from Sprint 1-2.
+
+What was built:
+- Pure, unit-tested logic modules under `frontend/src/candidate/` with no DOM/network
+  dependencies, so the anti-fraud and timing rules are verified without a browser: `timer.ts`
+  (server-driven countdown math — clock formatting, deadline/remaining-seconds conversion,
+  progress percentage), `eventBatcher.ts` (queues anti-fraud events, caps a flush at 100 per
+  `/api/session/events/` call, a 5s interval scheduler, and a beforeunload/pagehide flush),
+  `typingTracker.ts` (per-question `fast_typing` — mean inter-key interval < 40ms over >= 20
+  keys — and `typing_burst` — text growing >= 30 chars with zero key presses in between —
+  exactly as weighted in the contract), `fraudTracker.ts` (classifies raw DOM signals into
+  `tab_hidden`/`window_blur`/`fullscreen_exit`/`paste`/`copy`/`contextmenu` events, with
+  fullscreen-exit only firing on the true->false transition), `sessionStore.ts` (session token
+  persisted in `sessionStorage`, keyed by invite token, for resume-after-reload), and
+  `debounce.ts` (the 800ms autosave debounce, with `flush()`/`cancel()`).
+- `frontend/src/api/session.ts`: typed wrappers for all `/api/session/*` and
+  `/api/invite/{token}/start/` calls. Session calls use an `X-Session-Token` header instead of
+  the HR JWT, so they go through a separate small fetch helper rather than `api/client.ts`'s
+  `request()`.
+- `frontend/src/candidate/CandidateStart.tsx`: welcome -> name/e-mail form -> RODO consent
+  checkbox -> camera/microphone check (`getUserMedia`, live preview, explicit skip path that
+  shows a warning but is not sent to the backend since "device check skipped" has no event type
+  in the contract's allowed list) -> rules -> calls `/start/`.
+- `frontend/src/candidate/CandidateRunner.tsx`: the test runner. Timer is reconstructed from the
+  server's `time_left_seconds` on every state read/heartbeat/advance (a wall-clock deadline, not
+  a client-side countdown, to avoid drift); autosave debounced 800ms per answer edit; auto-advance
+  when the per-question deadline passes; progress bar from `progress.answered/total`; single
+  choice (radio-like), multiple choice (checkbox-like) and open-text question UIs; paste/copy/
+  contextmenu are prevented and reported; fullscreen is requested on start and its loss is
+  reported; anti-fraud events batch-flush every 5s and on unload; heartbeat every 15s; calls
+  `/submit/` once `advance()` returns no further question.
+- `frontend/src/candidate/CandidateEnd.tsx`: end screen, distinguishing a normal submission from
+  a timed-out (`expired`) session.
+- `frontend/src/pages/CandidateIntroPage.tsx` rewritten as the orchestrator: on mount it looks for
+  a stored session token for this invite token and resumes via `GET /api/session/` if found,
+  falling back to the public invite fetch (and the start flow) otherwise.
+- HR-facing: `Invitation` gained `session_status`/`risk_level` (optional, null when no session
+  exists yet); `InvitationRow` (used by both the assessment-scoped invitations screen and the
+  candidates list) now shows a risk pill (colour-coded low/medium/high) and the session status
+  next to the existing invitation-status pill.
+- i18n: all new strings added to both `pl` and `en` dictionaries (`candidate.*`, `sessionStatus.*`,
+  `risk.*`); styling reuses the existing token classes (`panel`, `chip`, `status-pill`, `btn-mint`)
+  plus a handful of additions in `app.css` (`runner-timer`, `progress-track`/`-fill`,
+  `device-preview`, `variant-option`, `form-warning`, `candidate-end`, risk-pill dot colours).
+
+Alternatives rejected:
+- Sending a `device_check_skipped` fraud event when the candidate skips the camera check — the
+  contract's event-type list is closed (unknown type -> 400), so this is surfaced as a client-side
+  warning message only, not persisted server-side.
+- Re-fetching the full session state after every autosave PUT — the contract doesn't guarantee a
+  body shape for that response, so the runner only tracks the save's success/failure locally and
+  relies on `advance()`'s response for the authoritative next state.
+
+Verification (run in `frontend/`):
+- `npm test` (vitest) -> 112 passed, including 55 new tests across the six `candidate/*` logic
+  modules (`timer`, `eventBatcher`, `typingTracker`, `fraudTracker`, `sessionStore`, `debounce`).
+- `npm run typecheck` (`tsc -b --noEmit`) -> no errors.
+- `npm run lint` (eslint) -> 0 errors (3 pre-existing fast-refresh warnings, unrelated files).
+- `npm run build` (`tsc -b && vite build`) -> succeeded.
+
+Known gaps / not verified:
+- No manual browser run against a live backend (fullscreen/getUserMedia prompts need a real
+  browser; jsdom can't exercise them). The camera preview, fullscreen request/exit detection and
+  the full start-to-submit flow were only exercised through the unit-tested logic modules, not
+  end-to-end.
+- Liveness challenges and multi-face detection (`no_face`/`multiple_faces`) are reserved for
+  Sprint 4 and intentionally not touched here.
+- The HR candidates list change (`session_status`/`risk_level` display) was not checked against
+  a backend actually returning those fields, since Sprint 3's backend contract is assumed, not
+  re-verified, by this frontend-only change.
