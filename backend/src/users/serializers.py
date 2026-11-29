@@ -1,14 +1,22 @@
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
-from .models import User
+from .models import Organization, User
+
+
+class OrganizationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Organization
+        fields = ("id", "name")
 
 
 class UserSerializer(serializers.ModelSerializer):
+    organization = OrganizationSerializer(read_only=True)
+
     class Meta:
         model = User
-        fields = ("id", "email", "first_name", "last_name", "company", "role")
-        read_only_fields = ("id", "role")
+        fields = ("id", "email", "first_name", "last_name", "company", "role", "organization")
+        read_only_fields = ("id", "role", "organization")
 
 
 class RegisterSerializer(serializers.ModelSerializer):
