@@ -1,5 +1,6 @@
 // Typed wrappers for the Sprint 2 endpoints (see docs/API.md).
 import { request, type ApiResult } from "./client";
+import type { RiskLevel, SessionStatus } from "./session";
 
 export type Paginated<T> = { count: number; next: string | null; previous: string | null; results: T[] };
 
@@ -64,6 +65,9 @@ export type Invitation = {
   assessment_title?: string;
   /** Contract amendment: whether the invite e-mail was actually sent. */
   email_sent?: boolean;
+  /** Sprint 3: candidate session progress/risk, null when no session was started yet. */
+  session_status?: SessionStatus | null;
+  risk_level?: RiskLevel | null;
 };
 
 export type PublicInvite = { assessment_title: string; time_limit_minutes: number; status: InvitationStatus };
