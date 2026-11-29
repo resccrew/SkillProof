@@ -183,6 +183,8 @@ class InvitationSerializer(serializers.ModelSerializer):
     assessment_id = serializers.IntegerField(source="assessment.id", read_only=True)
     assessment_title = serializers.CharField(source="assessment.title", read_only=True)
     email_sent = serializers.SerializerMethodField()
+    session_status = serializers.SerializerMethodField()
+    risk_level = serializers.SerializerMethodField()
 
     class Meta:
         model = Invitation
@@ -200,6 +202,8 @@ class InvitationSerializer(serializers.ModelSerializer):
             "assessment_title",
             "created_at",
             "email_sent",
+            "session_status",
+            "risk_level",
         ]
         read_only_fields = ["id", "token", "expires_at", "created_at"]
 
@@ -208,6 +212,14 @@ class InvitationSerializer(serializers.ModelSerializer):
 
     def get_email_sent(self, obj):
         return getattr(obj, "email_sent", False)
+
+    def get_session_status(self, obj):
+        session = getattr(obj, "session", None)
+        return session.status if session else None
+
+    def get_risk_level(self, obj):
+        session = getattr(obj, "session", None)
+        return session.risk_level if session else None
 
     def create(self, validated_data):
         assessment = validated_data["assessment"]
