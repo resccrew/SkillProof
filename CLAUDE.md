@@ -143,3 +143,16 @@ LLM (question generation + grading), matching NextStep's LLM_PROVIDER pattern
   instead (unstyled is fine at this stage, but prefer using tokens.css).
 - Tests: use pytest-django on the backend (mirrors NextStep). Add at least a
   smoke test per app you create.
+
+## Current status
+
+- **Sprint 1: done** (see docs/SPRINT_1.md). Next: Sprint 2. Wait until asked before starting it.
+- Implemented decisions:
+  - Custom `users.User`: email login, `role` hr|admin, `company`. Candidates are not users.
+  - Auth: `/api/auth/{register,login,refresh,me}/`. AnonRateThrottle scope `auth`
+    (env `AUTH_THROTTLE_RATE`, default 10/min). Default DRF permission is IsAuthenticated.
+  - Settings use SQLite when `POSTGRES_HOST` is unset and LocMem cache + eager Celery
+    when `REDIS_URL` is unset. This lets tests run without services.
+  - Frontend i18n is a custom React context (`src/i18n`) with no extra deps. The API client
+    returns a Result-style `ApiResult<T>` and auto-refreshes the JWT on 401.
+  - Frontend "lint" is `tsc --noEmit` (ESLint not added yet).
