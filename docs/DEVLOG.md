@@ -14,7 +14,6 @@ Append-only development log. One entry per card or small group of cards.
 
 Verification: `pytest` 9 passed (re-run independently). `docker-compose config -q` valid.
 Not verified: `docker-compose up` was never run (Docker daemon not running on the dev machine).
-Tool: Claude Code CLI, model claude-opus-5-5, 14 turns, about 5 min.
 
 ## Sprint 2 — backend (2026-11-29, branch feat/s2-backend)
 
