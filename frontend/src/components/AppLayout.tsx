@@ -34,6 +34,9 @@ export function AppLayout() {
         <NavLink to="/assessments/new" className={navClass}>
           <span className="nav-label">{t("nav.builder")}</span>
         </NavLink>
+        <NavLink to="/invitations" className={navClass}>
+          <span className="nav-label">{t("nav.candidates")}</span>
+        </NavLink>
         <NavLink to="/reports/demo" className={navClass}>
           <span className="nav-label">{t("nav.report")}</span>
         </NavLink>

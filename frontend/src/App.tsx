@@ -3,9 +3,11 @@ import { useAuth } from "./auth";
 import { AppLayout } from "./components/AppLayout";
 import { useI18n } from "./i18n";
 import { AssessmentBuilderPage } from "./pages/AssessmentBuilderPage";
+import { AssessmentInvitationsPage } from "./pages/AssessmentInvitationsPage";
 import { AssessmentListPage } from "./pages/AssessmentListPage";
 import { CandidateIntroPage } from "./pages/CandidateIntroPage";
 import { CandidateReportPage } from "./pages/CandidateReportPage";
+import { InvitationsPage } from "./pages/InvitationsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
 
@@ -36,7 +38,10 @@ export default function App() {
       >
         <Route path="/" element={<Navigate to="/assessments" replace />} />
         <Route path="/assessments" element={<AssessmentListPage />} />
-        <Route path="/assessments/new" element={<AssessmentBuilderPage />} />
+        <Route path="/assessments/new" element={<AssessmentBuilderPage key="new" />} />
+        <Route path="/assessments/:id/edit" element={<AssessmentBuilderPage />} />
+        <Route path="/assessments/:id/invitations" element={<AssessmentInvitationsPage />} />
+        <Route path="/invitations" element={<InvitationsPage />} />
         <Route path="/reports/:id" element={<CandidateReportPage />} />
       </Route>
       <Route path="*" element={<NotFound />} />
