@@ -7,7 +7,7 @@ from django.utils import timezone
 
 
 def default_grade_thresholds():
-    return {"junior": 40, "middle": 60, "senior": 80}
+    return {"junior": 50, "middle": 70, "senior": 85}
 
 
 class Assessment(models.Model):
@@ -17,6 +17,9 @@ class Assessment(models.Model):
 
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="assessments"
+    )
+    organization = models.ForeignKey(
+        "users.Organization", on_delete=models.CASCADE, related_name="assessments"
     )
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
@@ -56,6 +59,7 @@ class Question(models.Model):
         SINGLE = "single", "Jednokrotny wybór"
         MULTIPLE = "multiple", "Wielokrotny wybór"
         OPEN = "open", "Otwarte"
+        VIDEO = "video", "Wideo"
 
     section = models.ForeignKey(Section, on_delete=models.CASCADE, related_name="questions")
     text = models.TextField()
@@ -63,6 +67,7 @@ class Question(models.Model):
     points = models.PositiveIntegerField(default=1)
     order = models.PositiveIntegerField(default=0)
     rubric = models.JSONField(default=list, blank=True)
+    time_limit_seconds = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["order", "id"]
@@ -85,13 +90,18 @@ class Candidate(models.Model):
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="candidates"
     )
+    organization = models.ForeignKey(
+        "users.Organization", on_delete=models.CASCADE, related_name="candidates"
+    )
     email = models.EmailField()
     name = models.CharField(max_length=200, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["owner", "email"], name="uniq_candidate_owner_email")
+            models.UniqueConstraint(
+                fields=["organization", "email"], name="uniq_candidate_organization_email"
+            )
         ]
 
     def __str__(self):
@@ -112,6 +122,7 @@ class Invitation(models.Model):
         STARTED = "started", "Rozpoczęty"
         SUBMITTED = "submitted", "Przesłany"
         EXPIRED = "expired", "Wygasły"
+        INTERRUPTED = "interrupted", "Przerwany"
 
     assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name="invitations")
     candidate = models.ForeignKey(Candidate, on_delete=models.CASCADE, related_name="invitations")
