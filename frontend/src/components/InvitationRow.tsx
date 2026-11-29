@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { invitationsApi, type Invitation } from "../api/assessments";
 import { useI18n } from "../i18n";
+import type { MessageKey } from "../i18n/pl";
+import { RiskPill } from "./RiskPill";
 import { StatusPill } from "./StatusPill";
 
 export function InvitationRow({
@@ -38,6 +40,13 @@ export function InvitationRow({
         {resendState === "error" && <span className="field-error">{t("invite.resendError")}</span>}
       </div>
       <div className="job-row-side">
+        {invitation.session_status && (
+          <span className="status-pill">
+            <span className="dot" />
+            {t(`sessionStatus.${invitation.session_status}` as MessageKey)}
+          </span>
+        )}
+        <RiskPill risk={invitation.risk_level} />
         <StatusPill status={invitation.status} />
         <button className="btn btn-ghost btn-sm" disabled={resendState === "busy"} onClick={() => void resend()}>
           {t("invite.resend")}
