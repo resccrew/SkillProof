@@ -158,3 +158,85 @@ Known gaps / follow-ups:
 - No background job marks `invited` invitations `expired`; it's still computed at read time.
 - Organization has no "invite a teammate" flow yet — every registration creates a brand-new
   organization; a shared-signup-link feature is not in this sprint's backlog.
+
+## 2026-11-29 — Sprint 3, candidate session + anti-fraud (backend, branch VH-16-session-api)
+
+Cards covered: API sesji kandydata (card 16); Automatyczne sprawdzanie pytań zamkniętych (card 17);
+API dziennika antyfraudowego i obliczanie poziomu ryzyka (card 18, plus the risk-score/threshold
+parts of cards 21-22). Candidate-facing frontend screens (cards 19, 20, 22) are not part of this
+entry.
+
+What was built and why:
+- New app `candidate_sessions` (`backend/src/candidate_sessions`), kept separate from `assessments`
+  because it owns a different trust boundary: these endpoints authenticate a candidate via a
+  session token, not an HR JWT.
+- Models: `CandidateSession` (one-to-one with `Invitation`, so a session is inherently single-use
+  and tied to one assessment/candidate pair), `Answer` (one row per question per session, unique
+  together, carries `locked`/`points_awarded`/`is_correct`), `FraudEvent` (one row per reported
+  event, `weight` resolved and stored at write time from a fixed type->weight table rather than
+  recomputed later, so a future change to the weight table does not rewrite history).
+- Authentication: `SessionTokenAuthentication` reads `X-Session-Token`, independent from the
+  invitation's own `token` used by the public invite/start endpoints — a leaked invite link cannot
+  replay or hijack an in-progress session, only start one while the invitation is still `invited`.
+- Navigation model: a single `current_question_id` pointer plus `question_started_at`. There is no
+  endpoint that moves the pointer backwards, so "no going back" is a structural property, not a
+  guard that can be bypassed. `services.sync_session()` runs at the start of every candidate-facing
+  view and resolves, in order: overall assessment time limit -> expire; stale heartbeat (>=60s) ->
+  interrupt; expired per-question timer -> lock + advance (looping to auto-submit if the last
+  question's timer lapses). This keeps all the timer/interruption logic in one place instead of
+  duplicating it per endpoint.
+- Per-question timers: `Question.time_limit_seconds` when set, otherwise an equal split of the
+  owning section's `time_limit_minutes` across that section's questions; questions with neither
+  have no timer (`time_left_seconds: null`) and are only bounded by the assessment-level limit.
+- Grading (card 17): single-choice is correct only if the selected set is exactly the one correct
+  variant; multiple-choice is correct only if the selected set exactly equals the correct set (no
+  partial credit either way, matching the contract's "all correct and none wrong"). Open/video
+  questions are excluded from `closed_points`/`closed_max_points` entirely (left for Sprint 5).
+  Grading runs once, in `finalize_session()`, shared by both the explicit `submit` action and the
+  automatic expire/auto-submit paths, so a session that times out is graded exactly like one that
+  submits normally.
+- Anti-fraud (card 18): `POST /api/session/events/` validates event `type` against the fixed
+  weight table (unknown type -> 400) and batch size (1-100), then recomputes and caches
+  `risk_score`/`risk_level` on the session. `no_face`/`multiple_faces` are accepted as valid types
+  with weight 0 for now (Sprint 4 will give them real weights once liveness exists).
+- HR read endpoints added to the existing `assessments` serializers/views where they extend
+  existing resources (`InvitationSerializer` gained `session_status`/`risk_level`, both `None`
+  when no session exists yet) and to the new app where they expose session-only data
+  (`GET /api/assessments/{id}/sessions/`, `GET /api/sessions/{id}/`), scoped by organization the
+  same way as every other HR endpoint (404, not 403, for other organizations). The session detail
+  serializer deliberately omits `is_correct` from the per-answer payload even though HR can see
+  `points_awarded` — the contract only promises `points_awarded`/`max_points`, and keeping
+  `is_correct` out of every serializer (including the candidate-facing one) means there is exactly
+  one place (`services.grade_closed_answers`) that ever reads or writes it off the `Answer` row.
+
+Files/modules touched: `backend/src/candidate_sessions/*` (new app: models, services, views,
+serializers, authentication, urls, migrations, tests), `backend/src/base/settings.py` (registered
+app), `backend/src/base/urls.py` (mounted `candidate_sessions.urls`), `backend/src/assessments/
+serializers.py` and `views.py` (invitation `session_status`/`risk_level`, `select_related`
+additions), `docs/ERD.md`.
+
+Verification (run in `backend/`):
+- `python3 -m pytest` -> 124 passed (79 previously existing + 45 new in
+  `candidate_sessions/tests/test_session_api.py`), covering: single-use start, timer expiry
+  (per-question and overall), no-going-back after advance, autosave rejection on a non-current or
+  locked question, heartbeat interruption and resume, idempotent submit, single/multiple grading
+  (correct, incorrect, partial-selection, extra-wrong-variant), event weight/risk thresholds
+  (low/medium/high), HR org isolation on both session endpoints, and that neither `is_correct` nor
+  `rubric` ever appear in the candidate-facing session state response.
+- `ruff check src/` -> All checks passed. `ruff format --check src/` -> all files formatted.
+- `python3 manage.py makemigrations --check --dry-run` -> no changes detected (migration committed
+  matches the models).
+- Not run: PostgreSQL (tests use SQLite, as before), the frontend, Celery/Redis-backed background
+  processing (none added this sprint — grading and risk scoring run synchronously in-request), and
+  the candidate-facing React screens for this flow (Sprint 3 cards 19-22, out of scope here).
+
+Known gaps / follow-ups:
+- No endpoint renews a session's heartbeat except the heartbeat/read paths themselves; a candidate
+  who never calls heartbeat but keeps hitting autosave will still be marked `interrupted` after
+  60s of silence on those other endpoints too, since `sync_session` runs on all of them. This
+  matches the contract ("no heartbeat for 60s => interrupted") but is worth re-checking once the
+  real frontend's 15s heartbeat cadence is wired up.
+- `no_face`/`multiple_faces` event weights are placeholders (0) until Sprint 4 liveness lands.
+- Manual score adjustment, AI grading of open questions and the "AI-written text" signal are
+  Sprint 5 scope and not touched here; `closed_points`/`closed_max_points` only ever cover
+  single/multiple questions.
