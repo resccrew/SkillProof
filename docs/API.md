@@ -76,3 +76,27 @@ POST /api/invitations/7/resend/
 200
 { "...": "same shape as above", "email_sent": true }
 ```
+
+# Sprint 3 contract (cards 16-22)
+
+## Candidate session (public, no HR auth). Header `X-Session-Token: <session_token>` on every /api/session/* call.
+- `POST /api/invite/{token}/start/` body `{name, email, consent: true}` (consent required, else 400). Allowed only while invitation status is `invited` and not expired; otherwise 409/404. Creates `CandidateSession`, sets invitation `started`. Returns `{session_token, session: <state>}`.
+- `GET /api/session/` -> state: `{id, status (in_progress|submitted|expired|interrupted), assessment_title, sections:[{id,title,kind,question_count}], progress:{answered,total}, current:{section_id, question:{id,text,type,points,time_limit_seconds,variants:[{id,text}]}|null, time_left_seconds}, saved_answer:{text?,variant_ids?}|null}`. Never exposes `is_correct` or rubric. Used for resume after a dropped connection (status `interrupted` flips back to `in_progress`).
+- `PUT /api/session/answers/{question_id}/` autosave `{text?: string, variant_ids?: number[]}`. 409 if the question is not the current one, is locked, or time is up.
+- `POST /api/session/advance/` locks the current question and moves to the next one (no way back). The server also auto-advances/locks when the question timer (`time_limit_seconds`, else section timer share) ran out; time is always server-side (`question_started_at`). Returns new state.
+- `POST /api/session/heartbeat/` -> `{time_left_seconds, status}`. No heartbeat for 60 s => session `interrupted` (computed lazily on next read).
+- `POST /api/session/submit/` finishes the session (status `submitted`, invitation `submitted`), runs auto grading of single/multiple questions (card 17: single = all-or-nothing; multiple = all correct and none wrong -> full points, else 0) and returns `{status, closed_points, closed_max_points}`. Idempotent.
+- Sessions expire when the assessment `time_limit_minutes` is exceeded (status `expired`, answers kept).
+
+## Anti-fraud (cards 18, 21, 22)
+- `POST /api/session/events/` body `{events:[{type, ts (ISO), payload?}]}` max 100 per call, stored as `FraudEvent` (JSONField payload).
+- Types and weights: `tab_hidden`=3, `window_blur`=1, `fullscreen_exit`=3, `paste`=5, `copy`=2, `contextmenu`=1, `typing_burst`=4 (text grew >= 30 chars without key presses), `fast_typing`=3 (mean inter-key interval < 40 ms over >= 20 keys), `no_face`/`multiple_faces` reserved for Sprint 4. Unknown type => 400.
+- `risk_score` = sum of weights; `risk_level`: `low` < 10, `medium` 10-24, `high` >= 25. Computed on read and stored on the session.
+
+## HR read endpoints (JWT, org-scoped, other org => 404)
+- `GET /api/assessments/{id}/sessions/` -> `[{id, candidate:{name,email}, status, started_at, submitted_at, closed_points, closed_max_points, risk_level, risk_score}]`.
+- `GET /api/sessions/{id}/` -> same + `answers:[{question_id, question_text, type, text, variant_ids, points_awarded, max_points}]` and `events:[{type, ts, payload, weight}]`.
+- `GET /api/invitations/` rows add `session_status`, `risk_level` (null if no session).
+
+## Frontend flow (card 19-22)
+`/t/:token`: welcome -> name + e-mail -> RODO consent checkbox -> camera/microphone check (getUserMedia, pass or explicit skip with warning event) -> rules -> `start` -> runner. Runner: server-driven timer, autosave (debounce 800 ms), auto-advance on timeout, progress bar, fullscreen request, listeners for visibilitychange/blur/fullscreenchange, blocked + reported paste/copy/contextmenu, typing analysis, events flushed every 5 s and on unload, heartbeat every 15 s. End screen after submit.
