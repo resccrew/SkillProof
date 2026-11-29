@@ -9,11 +9,12 @@ type Draft = {
   text: string;
   type: QuestionType;
   points: number;
+  time_limit_seconds: number | null;
   variants: { text: string; is_correct: boolean }[];
   rubric: RubricItem[];
 };
 
-const TYPES: QuestionType[] = ["single", "multiple", "open"];
+const TYPES: QuestionType[] = ["single", "multiple", "open", "video"];
 
 function toDraft(q?: Question): Draft {
   if (!q) {
@@ -21,6 +22,7 @@ function toDraft(q?: Question): Draft {
       text: "",
       type: "single",
       points: 1,
+      time_limit_seconds: null,
       variants: [
         { text: "", is_correct: true },
         { text: "", is_correct: false },
@@ -32,6 +34,7 @@ function toDraft(q?: Question): Draft {
     text: q.text,
     type: q.type,
     points: q.points,
+    time_limit_seconds: q.time_limit_seconds ?? null,
     variants: q.variants.map((v) => ({ text: v.text, is_correct: v.is_correct })),
     rubric: q.rubric ?? [],
   };
@@ -54,7 +57,8 @@ export function QuestionEditor({
   const [server, setServer] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
-  const closed = d.type !== "open";
+  const isVideo = d.type === "video";
+  const closed = d.type !== "open" && !isVideo;
 
   function setVariant(i: number, patch: Partial<Draft["variants"][number]>) {
     setD((cur) => ({
@@ -81,9 +85,10 @@ export function QuestionEditor({
       text: d.text.trim(),
       type: d.type,
       points: d.points,
+      time_limit_seconds: d.time_limit_seconds,
       order: initial?.order ?? order,
-      rubric: closed ? [] : d.rubric,
-      variants: closed ? d.variants : [],
+      rubric: isVideo ? [] : closed ? [] : d.rubric,
+      variants: isVideo ? [] : closed ? d.variants : [],
     };
     setSaving(true);
     const res = await onSave(payload);
@@ -121,7 +126,20 @@ export function QuestionEditor({
           />
           <FieldError local={errors.points} server={server.points} />
         </div>
+        <div className="field">
+          <label className="field-label">{t("q.timeLimit")}</label>
+          <input
+            className="input input-num"
+            type="number"
+            min={1}
+            value={d.time_limit_seconds ?? ""}
+            onChange={(e) => setD({ ...d, time_limit_seconds: e.target.value === "" ? null : Number(e.target.value) })}
+          />
+          <FieldError local={errors.time_limit_seconds} server={server.time_limit_seconds} />
+        </div>
       </div>
+
+      {isVideo && <span className="field-hint">{t("q.hint.video")}</span>}
 
       {closed && (
         <div className="field">
@@ -164,7 +182,7 @@ export function QuestionEditor({
         </div>
       )}
 
-      {!closed && (
+      {d.type === "open" && (
         <div className="field">
           <label className="field-label">{t("q.rubric")}</label>
           <span className="field-hint">{t("q.hint.rubric")}</span>

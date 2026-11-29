@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
-import { assessmentsApi, fieldErrors, invitationsApi, unwrap, type Invitation } from "../api/assessments";
+import {
+  assessmentsApi,
+  fieldErrors,
+  invitationsApi,
+  unwrap,
+  DEFAULT_EXPIRES_IN_DAYS,
+  type Invitation,
+} from "../api/assessments";
+import { validateExpiresInDays } from "../api/validation";
 import { FieldError } from "../components/FieldError";
 import { InvitationRow } from "../components/InvitationRow";
 import { useI18n } from "../i18n";
@@ -14,7 +22,9 @@ export function AssessmentInvitationsPage() {
   const [items, setItems] = useState<Invitation[]>([]);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
+  const [expiresInDays, setExpiresInDays] = useState(DEFAULT_EXPIRES_IN_DAYS);
   const [emailError, setEmailError] = useState(false);
+  const [expiresError, setExpiresError] = useState(false);
   const [server, setServer] = useState<Record<string, string>>({});
   const [created, setCreated] = useState<Invitation | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -36,14 +46,24 @@ export function AssessmentInvitationsPage() {
     setCreated(null);
     const bad = !EMAIL_RE.test(email.trim());
     setEmailError(bad);
-    if (bad) return;
-    const payload = name.trim() ? { email: email.trim(), name: name.trim() } : { email: email.trim() };
+    const expiresBad = Object.keys(validateExpiresInDays(expiresInDays)).length > 0;
+    setExpiresError(expiresBad);
+    if (bad || expiresBad) return;
+    const payload = {
+      email: email.trim(),
+      ...(name.trim() ? { name: name.trim() } : {}),
+      expires_in_days: expiresInDays,
+    };
     const res = await invitationsApi.create(id, payload);
     if (!res.ok) return setServer(fieldErrors(res));
     setCreated(res.data);
     setEmail("");
     setName("");
     setItems([res.data, ...items]);
+  }
+
+  function updateItem(updated: Invitation) {
+    setItems((cur) => cur.map((it) => (it.id === updated.id ? updated : it)));
   }
 
   if (loadError) return <div className="form-error">{t("common.loadError")}</div>;
@@ -70,8 +90,25 @@ export function AssessmentInvitationsPage() {
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
               <FieldError server={server.name} />
             </div>
+            <div className="field">
+              <label className="field-label">{t("invite.expiresInDays")}</label>
+              <input
+                className="input input-num"
+                type="number"
+                min={1}
+                max={30}
+                value={expiresInDays}
+                onChange={(e) => setExpiresInDays(Number(e.target.value))}
+              />
+              <FieldError local={expiresError ? "val.expiresInDays" : undefined} server={server.expires_in_days} />
+            </div>
           </div>
           <FieldError server={server.detail ?? server.non_field_errors} />
+          {created && created.email_sent !== undefined && (
+            <span className={created.email_sent ? "muted" : "field-error"}>
+              {t(created.email_sent ? "invite.emailSent" : "invite.emailNotSent")}
+            </span>
+          )}
           <div>
             <button className="btn btn-mint" type="submit">
               {t("invite.send")}
@@ -88,7 +125,7 @@ export function AssessmentInvitationsPage() {
       <div className="panel">
         {items.length === 0 && <div className="panel-body muted">{t("invite.empty")}</div>}
         {items.map((inv) => (
-          <InvitationRow key={inv.id} invitation={inv} />
+          <InvitationRow key={inv.id} invitation={inv} onResent={updateItem} />
         ))}
       </div>
     </div>

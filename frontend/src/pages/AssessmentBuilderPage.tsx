@@ -4,12 +4,15 @@ import {
   assessmentsApi,
   fieldErrors,
   unwrap,
+  DEFAULT_GRADE_THRESHOLDS,
   type GradeThresholds,
   type Question,
   type QuestionWrite,
   type Section,
   type SectionKind,
+  type SectionWrite,
 } from "../api/assessments";
+import { applyOrder, reorderIds } from "../api/reorder";
 import { canPublish, validateBasics, type Errors } from "../api/validation";
 import { FieldError } from "../components/FieldError";
 import { QuestionEditor } from "../components/QuestionEditor";
@@ -30,7 +33,7 @@ const EMPTY_BASICS: Basics = {
   title: "",
   description: "",
   time_limit_minutes: 30,
-  grade_thresholds: { junior: 40, middle: 60, senior: 80 },
+  grade_thresholds: { ...DEFAULT_GRADE_THRESHOLDS },
 };
 
 // Which question is being edited: "new" in a section, or an existing question id.
@@ -51,6 +54,7 @@ export function AssessmentBuilderPage() {
   const [loadError, setLoadError] = useState(false);
   const [newSection, setNewSection] = useState<{ title: string; kind: SectionKind }>({ title: "", kind: "text" });
   const [editing, setEditing] = useState<Editing>(null);
+  const [editingSection, setEditingSection] = useState<number | null>(null);
 
   useEffect(() => {
     if (!params.id) return;
@@ -119,6 +123,22 @@ export function AssessmentBuilderPage() {
     setSections(sections.filter((x) => x.id !== s.id));
   }
 
+  async function moveSection(index: number, direction: "up" | "down") {
+    if (!assessmentId) return;
+    const ids = reorderIds(sections.map((s) => s.id), index, direction);
+    if (ids === sections.map((s) => s.id)) return; // edge of the list, nothing to do
+    const res = await assessmentsApi.reorderSections(assessmentId, ids);
+    if (!res.ok) return setServer(fieldErrors(res));
+    setSections(applyOrder(sections, ids));
+  }
+
+  async function saveSection(s: Section, payload: SectionWrite) {
+    const res = await assessmentsApi.updateSection(s.id, payload);
+    if (!res.ok) return setServer(fieldErrors(res));
+    setSections(sections.map((x) => (x.id === s.id ? res.data : x)));
+    setEditingSection(null);
+  }
+
   async function saveQuestion(sectionId: number, existing: Question | undefined, payload: QuestionWrite) {
     const res = existing
       ? await assessmentsApi.updateQuestion(existing.id, payload)
@@ -137,6 +157,15 @@ export function AssessmentBuilderPage() {
     const res = await assessmentsApi.removeQuestion(q.id);
     if (!res.ok) return setServer(fieldErrors(res));
     setQuestions({ ...questions, [sectionId]: (questions[sectionId] ?? []).filter((x) => x.id !== q.id) });
+  }
+
+  async function moveQuestion(sectionId: number, index: number, direction: "up" | "down") {
+    const list = questions[sectionId] ?? [];
+    const ids = reorderIds(list.map((q) => q.id), index, direction);
+    if (ids === list.map((q) => q.id)) return; // edge of the list, nothing to do
+    const res = await assessmentsApi.reorderQuestions(sectionId, ids);
+    if (!res.ok) return setServer(fieldErrors(res));
+    setQuestions({ ...questions, [sectionId]: applyOrder(list, ids) });
   }
 
   async function publish() {
@@ -250,23 +279,52 @@ export function AssessmentBuilderPage() {
         <div className="col gap-16">
           <div className="panel">
             {sections.length === 0 && <div className="panel-body muted">{t("builder.noSections")}</div>}
-            {sections.map((s, i) => (
-              <div key={s.id} className="job-row">
-                <div className="job-row-main">
-                  <span className="job-row-title">
-                    {i + 1}. {s.title}
-                  </span>
-                  <span className="job-row-meta">
-                    {t(`section.kind.${s.kind}`)} · {counts[i]} {t("builder.questionsCount")}
-                  </span>
+            {sections.map((s, i) =>
+              editingSection === s.id ? (
+                <SectionEditForm
+                  key={s.id}
+                  section={s}
+                  onSave={(payload) => saveSection(s, payload)}
+                  onCancel={() => setEditingSection(null)}
+                />
+              ) : (
+                <div key={s.id} className="job-row">
+                  <div className="job-row-main">
+                    <span className="job-row-title">
+                      {i + 1}. {s.title}
+                    </span>
+                    <span className="job-row-meta">
+                      {t(`section.kind.${s.kind}`)} · {counts[i]} {t("builder.questionsCount")}
+                      {s.time_limit_minutes ? ` · ${s.time_limit_minutes} min` : ""}
+                    </span>
+                  </div>
+                  <div className="job-row-side">
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      aria-label={t("builder.moveUp")}
+                      disabled={i === 0}
+                      onClick={() => void moveSection(i, "up")}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      aria-label={t("builder.moveDown")}
+                      disabled={i === sections.length - 1}
+                      onClick={() => void moveSection(i, "down")}
+                    >
+                      ↓
+                    </button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setEditingSection(s.id)}>
+                      {t("common.edit")}
+                    </button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => void removeSection(s)}>
+                      {t("common.delete")}
+                    </button>
+                  </div>
                 </div>
-                <div className="job-row-side">
-                  <button className="btn btn-ghost btn-sm" onClick={() => void removeSection(s)}>
-                    {t("common.delete")}
-                  </button>
-                </div>
-              </div>
-            ))}
+              ),
+            )}
           </div>
           <div className="panel">
             <div className="panel-body">
@@ -343,6 +401,22 @@ export function AssessmentBuilderPage() {
                       <div className="job-row-side">
                         <button
                           className="btn btn-ghost btn-sm"
+                          aria-label={t("builder.moveUp")}
+                          disabled={i === 0}
+                          onClick={() => void moveQuestion(s.id, i, "up")}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          aria-label={t("builder.moveDown")}
+                          disabled={i === list.length - 1}
+                          onClick={() => void moveQuestion(s.id, i, "down")}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-sm"
                           disabled={editing !== null}
                           onClick={() => setEditing({ sectionId: s.id, questionId: q.id })}
                         >
@@ -411,6 +485,68 @@ export function AssessmentBuilderPage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Inline PATCH form for a section's title, kind and time_limit_minutes. */
+function SectionEditForm({
+  section,
+  onSave,
+  onCancel,
+}: {
+  section: Section;
+  onSave: (payload: SectionWrite) => Promise<unknown>;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const [title, setTitle] = useState(section.title);
+  const [kind, setKind] = useState<SectionKind>(section.kind);
+  const [timeLimit, setTimeLimit] = useState<number | null>(section.time_limit_minutes);
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    await onSave({ title: title.trim(), kind, time_limit_minutes: timeLimit, order: section.order });
+    setSaving(false);
+  }
+
+  return (
+    <div className="editor-card col gap-16">
+      <div className="row gap-16 wrap">
+        <div className="field grow">
+          <label className="field-label">{t("builder.sectionTitle")}</label>
+          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        <div className="field">
+          <label className="field-label">{t("q.type")}</label>
+          <div className="segmented">
+            {(["text", "video"] as const).map((k) => (
+              <button key={k} type="button" className={kind === k ? "is-on" : ""} onClick={() => setKind(k)}>
+                {t(`section.kind.${k}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field">
+          <label className="field-label">{t("builder.sectionTimeLimit")}</label>
+          <input
+            className="input input-num"
+            type="number"
+            min={1}
+            value={timeLimit ?? ""}
+            onChange={(e) => setTimeLimit(e.target.value === "" ? null : Number(e.target.value))}
+          />
+        </div>
+      </div>
+      <div className="row gap-8">
+        <button type="button" className="btn btn-mint btn-sm" disabled={saving} onClick={() => void save()}>
+          {t("common.save")}
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
+          {t("common.cancel")}
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,11 +1,30 @@
-import type { Invitation } from "../api/assessments";
+import { useState } from "react";
+import { invitationsApi, type Invitation } from "../api/assessments";
 import { useI18n } from "../i18n";
 import { StatusPill } from "./StatusPill";
 
-export function InvitationRow({ invitation, showAssessment = false }: { invitation: Invitation; showAssessment?: boolean }) {
+export function InvitationRow({
+  invitation,
+  showAssessment = false,
+  onResent,
+}: {
+  invitation: Invitation;
+  showAssessment?: boolean;
+  onResent?: (updated: Invitation) => void;
+}) {
   const { lang, t } = useI18n();
   const { candidate } = invitation;
   const expires = new Date(invitation.expires_at).toLocaleDateString(lang === "pl" ? "pl-PL" : "en-GB");
+  const [resendState, setResendState] = useState<"idle" | "busy" | "ok" | "error">("idle");
+
+  async function resend() {
+    setResendState("busy");
+    const res = await invitationsApi.resend(invitation.id);
+    if (!res.ok) return setResendState("error");
+    setResendState("ok");
+    onResent?.(res.data);
+  }
+
   return (
     <div className="job-row">
       <div className="job-row-main">
@@ -15,9 +34,14 @@ export function InvitationRow({ invitation, showAssessment = false }: { invitati
           {showAssessment && invitation.assessment_title && `${invitation.assessment_title} · `}
           {t("invite.expires")} {expires}
         </span>
+        {resendState === "ok" && <span className="job-row-meta">{t("invite.resendOk")}</span>}
+        {resendState === "error" && <span className="field-error">{t("invite.resendError")}</span>}
       </div>
       <div className="job-row-side">
         <StatusPill status={invitation.status} />
+        <button className="btn btn-ghost btn-sm" disabled={resendState === "busy"} onClick={() => void resend()}>
+          {t("invite.resend")}
+        </button>
       </div>
     </div>
   );

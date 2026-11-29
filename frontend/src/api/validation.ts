@@ -24,12 +24,16 @@ export function validateQuestion(input: {
   text: string;
   type: QuestionType;
   points: number;
+  time_limit_seconds: number | null;
   variants: { text: string; is_correct: boolean }[];
   rubric: RubricItem[];
 }): Errors {
   const errors: Errors = {};
   if (!input.text.trim()) errors.text = "val.required";
   if (!(input.points > 0)) errors.points = "val.positive";
+  if (input.time_limit_seconds !== null && !(input.time_limit_seconds > 0)) errors.time_limit_seconds = "val.positive";
+  // Video questions have neither variants nor a rubric (contract amendment).
+  if (input.type === "video") return errors;
   if (input.type === "open") {
     if (input.rubric.some((r) => !r.criterion.trim() || !(r.max_points > 0))) errors.rubric = "val.rubric";
     return errors;
@@ -42,6 +46,11 @@ export function validateQuestion(input: {
     if (input.type === "multiple" && correct < 1) errors.variants = "val.minCorrect";
   }
   return errors;
+}
+
+/** Contract amendment: invitation expires_in_days, default 7, max 30 (min 1). */
+export function validateExpiresInDays(value: number): Errors {
+  return Number.isFinite(value) && value >= 1 && value <= 30 ? {} : { expires_in_days: "val.expiresInDays" };
 }
 
 /** Published assessment needs >=1 section with >=1 question. */

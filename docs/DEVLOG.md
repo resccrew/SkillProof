@@ -82,3 +82,9 @@ Not verified / gaps:
 - Pagination page count assumes backend PAGE_SIZE = 20.
 - Reordering sections/questions and editing a section after creation are not in the UI (delete and re-add instead).
 - The `assessment_title` field in `GET /api/invitations/` is assumed to be flat. The contract does not name the field.
+
+## Frontend debts of Sprint 1-2 (branch VH-6-frontend-debts)
+- Added eslint (flat config) and vitest + testing-library; 6 test files, 57 tests passing; CI frontend job now runs lint, tests and build.
+- UI for contract amendments: video question type, per-question timer, up/down reorder of sections and questions, section editing, `interrupted` status with filter, resend e-mail, `expires_in_days`, organization name in the layout, default thresholds 50/70/85.
+- Verified: `npm run lint` 0 errors (3 warnings), `npm test` 57 passed, `tsc --noEmit` ok, `npm run build` ok.
+- Not verified: behaviour in a browser against the new backend; Tailwind/shadcn/TanStack Query from card 6 remain not adopted (design tokens from NextStep are used instead).
