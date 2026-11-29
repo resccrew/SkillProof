@@ -82,3 +82,73 @@ Not verified / gaps:
 - Pagination page count assumes backend PAGE_SIZE = 20.
 - Reordering sections/questions and editing a section after creation are not in the UI (delete and re-add instead).
 - The `assessment_title` field in `GET /api/invitations/` is assumed to be flat. The contract does not name the field.
+
+## 2026-11-29 — Sprint 1-2 contract amendments (backend, branch VH-12-backend-debts)
+
+Cards: contract amendments drafted in `docs/API.md` on this branch — organization scoping (card 1),
+grade threshold defaults, question `video` type and per-question timer, reorder endpoints, section
+editing already covered, invitation `interrupted` status and resend, invitation e-mail sending,
+invitation expiry/single-use, delete-last-question-reverts-to-draft (cards 5, 10, 11, 12, 13).
+
+What was built:
+- `users.Organization` model. `User.organization` is now a required FK. `UserManager.create_user`
+  auto-creates an organization when none is passed (name = `company`, falling back to the e-mail
+  domain), so registration and every direct `User.objects.create_user(...)` call keep working
+  without having to thread an organization through every test and fixture. Two users created
+  without an explicit organization land in two different organizations, which is what makes the
+  existing owner-isolation tests keep passing unchanged under org-based scoping.
+- Three-step migration (add nullable FK -> `RunPython` backfill -> `AlterField` non-null), once for
+  `users.User.organization` and once for `assessments.Assessment.organization` /
+  `assessments.Candidate.organization`. The backfill migration gives every pre-existing user their
+  own organization (named from `company` or e-mail domain) and copies it onto their assessments
+  and candidates — no cross-user merging, since there was no "invite a colleague" flow before this
+  change to justify sharing an organization.
+- `Candidate` uniqueness moved from `(owner, email)` to `(organization, email)`; invitation creation
+  now looks up candidates by organization, so two HR users in the same org inviting the same address
+  share one `Candidate` row.
+- All assessment/section/question/invitation querysets switched from `owner=request.user` to
+  `organization=request.user.organization` filters (still 404, not 403, for other organizations).
+- `Question.Type` gained `video`; added nullable `time_limit_seconds`. Serializer validation
+  extended so `video` questions reject both `variants` and `rubric`, mirroring the existing `open`
+  question checks.
+- `default_grade_thresholds()` changed from `{40,60,80}` to `{50,70,85}`.
+- `POST /api/assessments/{id}/sections/reorder/` and `POST /api/sections/{id}/questions/reorder/`:
+  both take `{"ids": [...]}`, reject (400) if the id set doesn't exactly match the existing
+  children, otherwise set `order` by list position and return the reordered list.
+- `Invitation.Status.INTERRUPTED` added. `assessments/emails.py::send_invitation_email` sends the
+  invitation link through Django's e-mail backend (`fail_silently=True`, so a delivery failure
+  never breaks the request — it only flips the new `email_sent` response field to `false`).
+  `POST /api/invitations/{id}/resend/` re-sends the same link. `InvitationSerializer` gained a
+  write-only `expires_in_days` (default 7, max 30, validated via `IntegerField(min_value=1,
+  max_value=30)`) that sets `expires_at` on create.
+- `QuestionDetailView.perform_destroy` now checks, after deleting a question, whether its
+  assessment is `published` and has no questions left anywhere; if so it reverts the assessment to
+  `draft`.
+- New settings: `EMAIL_BACKEND` (default: console backend), `DEFAULT_FROM_EMAIL`, `EMAIL_HOST`,
+  `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, all env-configurable.
+
+Alternatives rejected:
+- Merging existing users into shared organizations by matching `company` string during the
+  backfill — too fuzzy (typos, casing, same name across unrelated companies) for an automated
+  migration; one organization per pre-existing user is the safe default and is documented as such.
+- A real "token single-use" enforcement (blocking a restart) was not added as new application code:
+  there is no session-start endpoint yet (that is Sprint 3's `CandidateSession` API), so there is
+  nothing to guard against today. The public invite endpoint already only reads and reports
+  `effective_status`, which satisfies the documented invariant; a test pins this down by forcing an
+  `interrupted` status via the ORM and checking repeated reads don't change it.
+
+Verification (run in `backend/`):
+- `python3 -m pytest` -> 79 passed (57 previously existing + 22 new: 4 in
+  `users/tests/test_organization.py`, 18 in `assessments/tests/test_amendments.py`, including a
+  dedicated organization-isolation test with two HR users sharing one organization and a third HR
+  user in a separate organization).
+- `ruff check src/` -> All checks passed.
+- Not run: PostgreSQL (tests use SQLite, as before), the frontend, and an end-to-end e-mail
+  delivery check against a real SMTP server (only the console/locmem backends were exercised).
+
+Known gaps / follow-ups:
+- `expires_in_days` does not renew `expires_at` on resend — resend only re-sends the same link
+  with the original expiry. Revisit if the frontend needs to extend expiry on resend.
+- No background job marks `invited` invitations `expired`; it's still computed at read time.
+- Organization has no "invite a teammate" flow yet — every registration creates a brand-new
+  organization; a shared-signup-link feature is not in this sprint's backlog.
