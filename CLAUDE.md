@@ -156,3 +156,21 @@ LLM (question generation + grading), matching NextStep's LLM_PROVIDER pattern
   - Frontend i18n is a custom React context (`src/i18n`) with no extra deps. The API client
     returns a Result-style `ApiResult<T>` and auto-refreshes the JWT on 401.
   - Frontend "lint" is `tsc --noEmit` (ESLint not added yet).
+
+## Documentation rules (mandatory, every sprint)
+
+The documentation feeds the final project report, so write it as you go, not at the end.
+
+1. **`docs/DEVLOG.md`** is an append-only log. After each card (or closely related group) add one entry:
+   - Date/time, sprint, Trello card title (Polish original + English)
+   - What was built and why (design decisions, alternatives rejected)
+   - Files/modules touched and commit hashes
+   - How it was verified (exact commands, test counts, output)
+   - Known gaps, shortcuts, follow-ups
+   Never rewrite old entries. Mark corrections as new entries.
+2. **`docs/SPRINT_N.md`** is the sprint summary (table: card -> result, how to run, what is NOT verified).
+3. **API reference:** keep `docs/API.md` current. Each endpoint: method, path, auth, request/response example, error codes.
+4. **ERD:** update `docs/ERD.md` whenever a model changes.
+5. **Report material:** keep `docs/REPORT_NOTES.md` with: architecture decisions, problems hit and how they were solved, security/GDPR considerations, test results, screenshots list. Append, do not rewrite.
+6. Be honest: state what was not run or not verified (for example, docker-compose up not executed). No marketing wording.
+7. Commit docs together with the code they describe, in the same commit when practical.
