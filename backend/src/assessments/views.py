@@ -7,6 +7,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from .emails import send_invitation_email
 from .models import AnswerVariant, Assessment, Invitation, Question, Section
 from .serializers import (
     AssessmentDetailSerializer,
@@ -17,13 +18,14 @@ from .serializers import (
     SectionSerializer,
 )
 
-# Ownership is enforced by filtering every queryset on request.user, so
-# objects of other HR users are simply not found (404, not 403).
+# Scoping is enforced by filtering every queryset on the user's organization, so
+# objects of other organizations are simply not found (404, not 403). Members of
+# the same organization see each other's assessments, invitations and candidates.
 
 
 def owned_assessments(user):
     return (
-        Assessment.objects.filter(owner=user)
+        Assessment.objects.filter(organization=user.organization)
         .annotate(sections_count=Count("sections"))
         .order_by("-created_at", "-id")
     )
@@ -38,7 +40,7 @@ class AssessmentListCreateView(generics.ListCreateAPIView):
         return owned_assessments(self.request.user)
 
     def perform_create(self, serializer):
-        serializer.save(owner=self.request.user)
+        serializer.save(owner=self.request.user, organization=self.request.user.organization)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -59,10 +61,11 @@ class AssessmentDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 @api_view(["POST"])
 def duplicate_assessment(request, pk):
-    source = get_object_or_404(Assessment, pk=pk, owner=request.user)
+    source = get_object_or_404(Assessment, pk=pk, organization=request.user.organization)
     with transaction.atomic():
         copy = Assessment.objects.create(
             owner=request.user,
+            organization=request.user.organization,
             title=f"{source.title} (kopia)",
             description=source.description,
             time_limit_minutes=source.time_limit_minutes,
@@ -85,6 +88,7 @@ def duplicate_assessment(request, pk):
                     points=question.points,
                     order=question.order,
                     rubric=list(question.rubric),
+                    time_limit_seconds=question.time_limit_seconds,
                 )
                 AnswerVariant.objects.bulk_create(
                     AnswerVariant(
@@ -100,7 +104,9 @@ class SectionListCreateView(generics.ListCreateAPIView):
     serializer_class = SectionSerializer
 
     def get_assessment(self):
-        return get_object_or_404(Assessment, pk=self.kwargs["pk"], owner=self.request.user)
+        return get_object_or_404(
+            Assessment, pk=self.kwargs["pk"], organization=self.request.user.organization
+        )
 
     def get_queryset(self):
         return Section.objects.filter(assessment=self.get_assessment())
@@ -113,14 +119,34 @@ class SectionDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = SectionSerializer
 
     def get_queryset(self):
-        return Section.objects.filter(assessment__owner=self.request.user)
+        return Section.objects.filter(assessment__organization=self.request.user.organization)
+
+
+@api_view(["POST"])
+def reorder_sections(request, pk):
+    assessment = get_object_or_404(
+        Assessment, pk=pk, organization=request.user.organization
+    )
+    ids = request.data.get("ids", [])
+    sections = {s.id: s for s in assessment.sections.all()}
+    if set(ids) != set(sections):
+        return Response(
+            {"detail": "Lista ids musi zawierać dokładnie te sekcje, które istnieją."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    for order, section_id in enumerate(ids):
+        Section.objects.filter(pk=section_id).update(order=order)
+    data = SectionSerializer(assessment.sections.order_by("order", "id"), many=True).data
+    return Response(data)
 
 
 class QuestionListCreateView(generics.ListCreateAPIView):
     serializer_class = QuestionSerializer
 
     def get_section(self):
-        return get_object_or_404(Section, pk=self.kwargs["pk"], assessment__owner=self.request.user)
+        return get_object_or_404(
+            Section, pk=self.kwargs["pk"], assessment__organization=self.request.user.organization
+        )
 
     def get_queryset(self):
         return Question.objects.filter(section=self.get_section()).prefetch_related("variants")
@@ -133,7 +159,35 @@ class QuestionDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = QuestionSerializer
 
     def get_queryset(self):
-        return Question.objects.filter(section__assessment__owner=self.request.user)
+        return Question.objects.filter(
+            section__assessment__organization=self.request.user.organization
+        )
+
+    def perform_destroy(self, instance):
+        assessment = instance.section.assessment
+        instance.delete()
+        has_question = Question.objects.filter(section__assessment=assessment).exists()
+        if assessment.status == Assessment.Status.PUBLISHED and not has_question:
+            assessment.status = Assessment.Status.DRAFT
+            assessment.save(update_fields=["status"])
+
+
+@api_view(["POST"])
+def reorder_questions(request, pk):
+    section = get_object_or_404(
+        Section, pk=pk, assessment__organization=request.user.organization
+    )
+    ids = request.data.get("ids", [])
+    questions = {q.id: q for q in section.questions.all()}
+    if set(ids) != set(questions):
+        return Response(
+            {"detail": "Lista ids musi zawierać dokładnie te pytania, które istnieją."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    for order, question_id in enumerate(ids):
+        Question.objects.filter(pk=question_id).update(order=order)
+    data = QuestionSerializer(section.questions.order_by("order", "id"), many=True).data
+    return Response(data)
 
 
 def filter_by_status(queryset, value):
@@ -154,7 +208,9 @@ class AssessmentInvitationListCreateView(generics.ListCreateAPIView):
     serializer_class = InvitationSerializer
 
     def get_assessment(self):
-        return get_object_or_404(Assessment, pk=self.kwargs["pk"], owner=self.request.user)
+        return get_object_or_404(
+            Assessment, pk=self.kwargs["pk"], organization=self.request.user.organization
+        )
 
     def get_queryset(self):
         return Invitation.objects.filter(assessment=self.get_assessment()).select_related(
@@ -169,10 +225,21 @@ class InvitationListView(generics.ListAPIView):
     serializer_class = InvitationSerializer
 
     def get_queryset(self):
-        queryset = Invitation.objects.filter(assessment__owner=self.request.user).select_related(
-            "candidate", "assessment"
-        )
+        queryset = Invitation.objects.filter(
+            assessment__organization=self.request.user.organization
+        ).select_related("candidate", "assessment")
         return filter_by_status(queryset, self.request.query_params.get("status"))
+
+
+@api_view(["POST"])
+def resend_invitation(request, pk):
+    invitation = get_object_or_404(
+        Invitation.objects.select_related("candidate", "assessment"),
+        pk=pk,
+        assessment__organization=request.user.organization,
+    )
+    invitation.email_sent = send_invitation_email(invitation)
+    return Response(InvitationSerializer(invitation).data)
 
 
 @api_view(["GET"])

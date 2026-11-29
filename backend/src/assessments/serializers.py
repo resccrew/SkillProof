@@ -1,7 +1,11 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 
+from .emails import send_invitation_email
 from .models import AnswerVariant, Assessment, Candidate, Invitation, Question, Section
 
 GRADE_LEVELS = ("junior", "middle", "senior")
@@ -26,7 +30,16 @@ class QuestionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Question
-        fields = ["id", "text", "type", "points", "order", "rubric", "variants"]
+        fields = [
+            "id",
+            "text",
+            "type",
+            "points",
+            "order",
+            "rubric",
+            "variants",
+            "time_limit_seconds",
+        ]
         read_only_fields = ["id"]
 
     def validate(self, attrs):
@@ -46,6 +59,11 @@ class QuestionSerializer(serializers.ModelSerializer):
         if qtype == Question.Type.OPEN:
             if variants:
                 errors["variants"] = "Pytanie otwarte nie może mieć wariantów odpowiedzi."
+        elif qtype == Question.Type.VIDEO:
+            if variants:
+                errors["variants"] = "Pytanie wideo nie może mieć wariantów odpowiedzi."
+            if rubric:
+                errors["rubric"] = "Pytanie wideo nie może mieć rubryki."
         else:
             if rubric:
                 errors["rubric"] = "Rubryka jest dozwolona tylko dla pytań otwartych."
@@ -157,10 +175,14 @@ class InvitationSerializer(serializers.ModelSerializer):
     candidate = CandidateSerializer(read_only=True)
     email = serializers.EmailField(write_only=True)
     name = serializers.CharField(write_only=True, required=False, allow_blank=True, default="")
+    expires_in_days = serializers.IntegerField(
+        write_only=True, required=False, min_value=1, max_value=30, default=7
+    )
     url = serializers.SerializerMethodField()
     status = serializers.CharField(source="effective_status", read_only=True)
     assessment_id = serializers.IntegerField(source="assessment.id", read_only=True)
     assessment_title = serializers.CharField(source="assessment.title", read_only=True)
+    email_sent = serializers.SerializerMethodField()
 
     class Meta:
         model = Invitation
@@ -169,6 +191,7 @@ class InvitationSerializer(serializers.ModelSerializer):
             "candidate",
             "email",
             "name",
+            "expires_in_days",
             "token",
             "url",
             "status",
@@ -176,23 +199,34 @@ class InvitationSerializer(serializers.ModelSerializer):
             "assessment_id",
             "assessment_title",
             "created_at",
+            "email_sent",
         ]
         read_only_fields = ["id", "token", "expires_at", "created_at"]
 
     def get_url(self, obj):
         return f"{settings.FRONTEND_URL.rstrip('/')}/t/{obj.token}"
 
+    def get_email_sent(self, obj):
+        return getattr(obj, "email_sent", False)
+
     def create(self, validated_data):
         assessment = validated_data["assessment"]
+        expires_in_days = validated_data.pop("expires_in_days", 7)
         candidate, created = Candidate.objects.get_or_create(
-            owner=assessment.owner,
+            organization=assessment.organization,
             email=validated_data["email"].lower(),
-            defaults={"name": validated_data.get("name", "")},
+            defaults={"owner": assessment.owner, "name": validated_data.get("name", "")},
         )
         if not created and validated_data.get("name"):
             candidate.name = validated_data["name"]
             candidate.save(update_fields=["name"])
-        return Invitation.objects.create(assessment=assessment, candidate=candidate)
+        invitation = Invitation.objects.create(
+            assessment=assessment,
+            candidate=candidate,
+            expires_at=timezone.now() + timedelta(days=expires_in_days),
+        )
+        invitation.email_sent = send_invitation_email(invitation)
+        return invitation
 
 
 class PublicInvitationSerializer(serializers.ModelSerializer):
