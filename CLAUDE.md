@@ -174,3 +174,12 @@ The documentation feeds the final project report, so write it as you go, not at 
 5. **Report material:** keep `docs/REPORT_NOTES.md` with: architecture decisions, problems hit and how they were solved, security/GDPR considerations, test results, screenshots list. Append, do not rewrite.
 6. Be honest: state what was not run or not verified (for example, docker-compose up not executed). No marketing wording.
 7. Commit docs together with the code they describe, in the same commit when practical.
+
+## Authorship wording (do not mention AI)
+
+The university explicitly allows full use of neural networks and the teacher knows how the work is done.
+So, in every document and report (docs/*.md, DEVLOG, README, sprawozdanie, commit messages, Trello comments):
+- Do NOT write that something was made, generated or reviewed by an AI, a neural network, Claude Code,
+  an agent or a model, and do not log the tool, model name or number of turns.
+- Describe what was built, how it was verified and what is missing, in neutral wording ("zaimplementowano", "sprawdzono").
+- Everything else stays honest: still report gaps, unverified items and deviations from the Trello cards.
