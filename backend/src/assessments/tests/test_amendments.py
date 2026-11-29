@@ -175,12 +175,8 @@ def test_reorder_sections_rejects_mismatched_ids(api, assessment):
 
 def test_reorder_questions(api, section):
     url = f"/api/sections/{section['id']}/questions/"
-    q1 = api.post(
-        url, {"text": "1?", "type": "open", "points": 1}, format="json"
-    ).json()
-    q2 = api.post(
-        url, {"text": "2?", "type": "open", "points": 1}, format="json"
-    ).json()
+    q1 = api.post(url, {"text": "1?", "type": "open", "points": 1}, format="json").json()
+    q2 = api.post(url, {"text": "2?", "type": "open", "points": 1}, format="json").json()
 
     reorder_url = f"/api/sections/{section['id']}/questions/reorder/"
     resp = api.post(reorder_url, {"ids": [q2["id"], q1["id"]]}, format="json")

@@ -124,9 +124,7 @@ class SectionDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 @api_view(["POST"])
 def reorder_sections(request, pk):
-    assessment = get_object_or_404(
-        Assessment, pk=pk, organization=request.user.organization
-    )
+    assessment = get_object_or_404(Assessment, pk=pk, organization=request.user.organization)
     ids = request.data.get("ids", [])
     sections = {s.id: s for s in assessment.sections.all()}
     if set(ids) != set(sections):
@@ -174,9 +172,7 @@ class QuestionDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 @api_view(["POST"])
 def reorder_questions(request, pk):
-    section = get_object_or_404(
-        Section, pk=pk, assessment__organization=request.user.organization
-    )
+    section = get_object_or_404(Section, pk=pk, assessment__organization=request.user.organization)
     ids = request.data.get("ids", [])
     questions = {q.id: q for q in section.questions.all()}
     if set(ids) != set(questions):
