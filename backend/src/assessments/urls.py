@@ -16,6 +16,11 @@ urlpatterns = [
         name="section-list",
     ),
     path(
+        "assessments/<int:pk>/sections/reorder/",
+        views.reorder_sections,
+        name="section-reorder",
+    ),
+    path(
         "assessments/<int:pk>/invitations/",
         views.AssessmentInvitationListCreateView.as_view(),
         name="assessment-invitation-list",
@@ -26,7 +31,13 @@ urlpatterns = [
         views.QuestionListCreateView.as_view(),
         name="question-list",
     ),
+    path(
+        "sections/<int:pk>/questions/reorder/",
+        views.reorder_questions,
+        name="question-reorder",
+    ),
     path("questions/<int:pk>/", views.QuestionDetailView.as_view(), name="question-detail"),
     path("invitations/", views.InvitationListView.as_view(), name="invitation-list"),
+    path("invitations/<int:pk>/resend/", views.resend_invitation, name="invitation-resend"),
     path("invite/<str:token>/", views.public_invitation, name="public-invite"),
 ]
