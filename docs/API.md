@@ -21,3 +21,14 @@ POST /api/auth/register/, /login/, /refresh/ ; GET /api/auth/me/
 
 ## Validation
 Closed questions need >=2 variants and >=1 correct (single: exactly 1). Points > 0. Published assessment needs >=1 section with >=1 question.
+
+## Contract amendments (debts of Sprint 1-2; cards 1, 5, 10, 11, 12, 13)
+- **Organization**: registration creates an `Organization` (name = `company`, falls back to email domain); `User.organization`. Assessments, invitations and candidates are scoped to the organization (members of the same org see each other's assessments; other orgs get 404). `GET /api/auth/me/` adds `organization: {id, name}`.
+- **Grade thresholds default** = `{junior: 50, middle: 70, senior: 85}` (bands: <50 / 50-69 / 70-84 / 85+).
+- **Question**: `type` adds `video`; new optional `time_limit_seconds` (int|null, per-question timer). Video questions have no variants/rubric.
+- **Reorder**: `POST /api/assessments/{id}/sections/reorder/` and `POST /api/sections/{id}/questions/reorder/` with `{ "ids": [..] }` set `order` by list position.
+- **Sections** editable: PATCH `/api/sections/{id}/` (title, kind, order, time_limit_minutes) already exists; UI must use it.
+- **Invitation status** adds `interrupted` (values: invited|started|submitted|expired|interrupted). `POST /api/invitations/{id}/resend/` re-sends the e-mail.
+- **E-mail**: creating an invitation sends an e-mail with the link (Django `EMAIL_BACKEND` from env; console backend in dev). Response adds `email_sent: bool`.
+- **Invitation expiry**: `expires_at` settable on create (`expires_in_days`, default 7, max 30). A token is single-use: once status != invited, public GET still shows state but it cannot be re-started.
+- Deleting the last question of a published assessment sets it back to `draft`.
