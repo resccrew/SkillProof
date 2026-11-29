@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "django_celery_results",
     "users",
+    "assessments",
 ]
 
 MIDDLEWARE = [
@@ -121,6 +122,8 @@ REST_FRAMEWORK = {
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": 20,
     "DEFAULT_THROTTLE_RATES": {
         "auth": os.getenv("AUTH_THROTTLE_RATE", "10/min"),
     },
@@ -142,6 +145,9 @@ MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "http://localhost:9000")
 MINIO_BUCKET = os.getenv("MINIO_BUCKET", "skillproof-videos")
 
 # LLM provider pattern mirrored from NextStep: ollama | anthropic | gemini.
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+INVITATION_TTL_DAYS = int(os.getenv("INVITATION_TTL_DAYS", "7"))
+
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "ollama")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
