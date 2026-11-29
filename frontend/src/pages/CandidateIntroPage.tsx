@@ -1,15 +1,21 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { invitationsApi, type PublicInvite } from "../api/assessments";
+import { sessionApi, type SessionState } from "../api/session";
+import { CandidateRunner } from "../candidate/CandidateRunner";
+import { CandidateStart } from "../candidate/CandidateStart";
+import { clearSessionToken, loadSessionToken, saveSessionToken } from "../candidate/sessionStore";
 import { LangSwitch } from "../components/LangSwitch";
-import { StatusPill } from "../components/StatusPill";
 import { useI18n } from "../i18n";
-import type { MessageKey } from "../i18n/pl";
 
-// Public page opened from the invitation link (/t/:token). Starting the session comes in Sprint 3.
-const RULES: MessageKey[] = ["candidate.rule.time", "candidate.rule.fullscreen", "candidate.rule.paste", "candidate.rule.video"];
-
-type State = { kind: "loading" } | { kind: "notFound" } | { kind: "error" } | { kind: "ok"; invite: PublicInvite };
+// Public page opened from the invitation link (/t/:token). See docs/API.md
+// "Frontend flow" for the welcome -> form -> device check -> rules -> runner steps.
+type State =
+  | { kind: "loading" }
+  | { kind: "notFound" }
+  | { kind: "error" }
+  | { kind: "flow"; invite: PublicInvite }
+  | { kind: "running"; sessionToken: string; session: SessionState };
 
 export function CandidateIntroPage() {
   const { t } = useI18n();
@@ -17,11 +23,32 @@ export function CandidateIntroPage() {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
-    void invitationsApi.publicGet(token).then((res) => {
-      if (res.ok) return setState({ kind: "ok", invite: res.data });
+    let cancelled = false;
+
+    async function load() {
+      const existingToken = loadSessionToken(token);
+      if (existingToken) {
+        const res = await sessionApi.getState(existingToken);
+        if (cancelled) return;
+        if (res.ok) return setState({ kind: "running", sessionToken: existingToken, session: res.data });
+        clearSessionToken(token);
+      }
+      const res = await invitationsApi.publicGet(token);
+      if (cancelled) return;
+      if (res.ok) return setState({ kind: "flow", invite: res.data });
       setState({ kind: res.status === 404 ? "notFound" : "error" });
-    });
+    }
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
+
+  function handleStarted(sessionToken: string, session: SessionState) {
+    saveSessionToken(token, sessionToken);
+    setState({ kind: "running", sessionToken, session });
+  }
 
   return (
     <div className="candidate-wrap">
@@ -40,35 +67,8 @@ export function CandidateIntroPage() {
           <span className="page-sub">{t("candidate.notFound.sub")}</span>
         </div>
       )}
-      {state.kind === "ok" && (
-        <>
-          <div className="col gap-4">
-            <span className="eyebrow">{state.invite.assessment_title}</span>
-            <h1 className="page-title">{t("candidate.title")}</h1>
-            <span className="page-sub">{t("candidate.sub")}</span>
-          </div>
-          <div className="row gap-10">
-            <span className="chip">
-              {t("candidate.timeLimit")}: {state.invite.time_limit_minutes} min
-            </span>
-            <StatusPill status={state.invite.status} />
-          </div>
-          <div className="panel">
-            <div className="panel-body">
-              {RULES.map((r) => (
-                <div key={r} className="row gap-10">
-                  <span className="dot-mint" />
-                  <span>{t(r)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <button className="btn btn-mint btn-lg" disabled title={t("candidate.startSoon")}>
-            {t("candidate.start")}
-          </button>
-          <span className="field-hint">{t("candidate.startSoon")}</span>
-        </>
-      )}
+      {state.kind === "flow" && <CandidateStart invite={state.invite} inviteToken={token} onStarted={handleStarted} />}
+      {state.kind === "running" && <CandidateRunner sessionToken={state.sessionToken} initial={state.session} />}
     </div>
   );
 }

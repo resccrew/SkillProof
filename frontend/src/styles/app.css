@@ -21,3 +21,21 @@
 .status-expired .dot, .status-interrupted .dot { background: var(--status-odrzucona); }
 .sidebar-user .who .org { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pill:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Sprint 3: risk pill (HR candidates list) */
+.status-pill.risk-low .dot { background: var(--green); }
+.status-pill.risk-medium .dot { background: var(--status-rozmowa); }
+.status-pill.risk-high .dot { background: var(--status-odrzucona); }
+
+/* Sprint 3: candidate runner */
+.runner-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.runner-timer { font-family: var(--font-mono); font-size: 18px; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: var(--surface2); }
+.runner-timer.is-low { color: var(--status-odrzucona); background: rgba(217,83,79,0.1); }
+.progress-track { width: 100%; height: 8px; border-radius: 999px; background: var(--surface2); overflow: hidden; }
+.progress-fill { display: block; height: 100%; border-radius: 999px; background: var(--green); transition: width .3s ease; }
+.device-preview { width: 100%; max-width: 320px; border-radius: var(--radius-lg); background: #000; aspect-ratio: 4/3; object-fit: cover; }
+.form-warning { padding: 10px 12px; border-radius: var(--radius-sm); background: rgba(227,169,59,0.14); color: var(--status-rozmowa); font-size: 13px; }
+.variant-option { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
+.variant-option:hover { border-color: var(--muted); }
+.variant-option.is-on { background: var(--mintSoft); border-color: var(--accentInk); }
+.candidate-end { text-align: center; padding: 60px 24px; }

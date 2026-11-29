@@ -1,6 +1,6 @@
 // Thin fetch wrapper: JWT storage, automatic refresh on 401, Result-style returns.
 
-const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000/api";
+export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000/api";
 const ACCESS_KEY = "skillproof.access";
 const REFRESH_KEY = "skillproof.refresh";
 
