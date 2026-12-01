@@ -12,6 +12,8 @@ x-backend-env: &backend-env
   REDIS_URL: redis://redis:6379/0
   MINIO_ENDPOINT: http://minio:9000
   MINIO_BUCKET: ${MINIO_BUCKET:-skillproof-videos}
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
   LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
   OLLAMA_BASE_URL: http://ollama:11434
   OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}

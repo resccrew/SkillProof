@@ -144,9 +144,19 @@ CELERY_BROKER_URL = REDIS_URL or "memory://"
 CELERY_RESULT_BACKEND = "django-db"
 CELERY_TASK_ALWAYS_EAGER = not REDIS_URL
 
-# Object storage (MinIO) — used from Sprint 4.
-MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "http://localhost:9000")
+# Object storage (MinIO) — used from Sprint 4. MINIO_ENDPOINT unset => LocalStorage fallback,
+# so the whole upload/confirm/download flow works without Docker (see storage.backends).
+MINIO_ENDPOINT = os.getenv("MINIO_ENDPOINT", "")
 MINIO_BUCKET = os.getenv("MINIO_BUCKET", "skillproof-videos")
+MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
+MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "minioadmin")
+
+MEDIA_ROOT = os.getenv("MEDIA_ROOT", str(BASE_DIR / "media"))
+STORAGE_UPLOAD_TTL_SECONDS = int(os.getenv("STORAGE_UPLOAD_TTL_SECONDS", "900"))
+VIDEO_MAX_UPLOAD_BYTES = int(os.getenv("VIDEO_MAX_UPLOAD_BYTES", str(100 * 1024 * 1024)))
+SCREENSHOT_MAX_UPLOAD_BYTES = int(os.getenv("SCREENSHOT_MAX_UPLOAD_BYTES", str(2 * 1024 * 1024)))
+VIDEO_UPLOAD_GRACE_SECONDS = int(os.getenv("VIDEO_UPLOAD_GRACE_SECONDS", "60"))
+LIVENESS_CHALLENGE_TTL_SECONDS = int(os.getenv("LIVENESS_CHALLENGE_TTL_SECONDS", "60"))
 
 # LLM provider pattern mirrored from NextStep: ollama | anthropic | gemini.
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
