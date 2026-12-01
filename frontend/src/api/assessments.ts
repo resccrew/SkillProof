@@ -62,10 +62,12 @@ export type Invitation = {
   url: string;
   status: InvitationStatus;
   expires_at: string;
+  assessment_id?: number;
   assessment_title?: string;
   /** Contract amendment: whether the invite e-mail was actually sent. */
   email_sent?: boolean;
-  /** Sprint 3: candidate session progress/risk, null when no session was started yet. */
+  /** Sprint 3/4: candidate session progress/risk/id, null when no session was started yet. */
+  session_id?: number | null;
   session_status?: SessionStatus | null;
   risk_level?: RiskLevel | null;
 };
