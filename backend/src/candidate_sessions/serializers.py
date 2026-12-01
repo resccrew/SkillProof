@@ -29,6 +29,20 @@ class EventBatchSerializer(serializers.Serializer):
     events = serializers.ListField(child=EventItemSerializer(), min_length=1, max_length=100)
 
 
+class VideoStartSerializer(serializers.Serializer):
+    question_id = serializers.IntegerField()
+
+
+class VideoPresignSerializer(serializers.Serializer):
+    question_id = serializers.IntegerField()
+    content_type = serializers.CharField(max_length=100)
+    size = serializers.IntegerField(min_value=1)
+
+
+class VideoConfirmSerializer(serializers.Serializer):
+    duration_seconds = serializers.FloatField(min_value=0)
+
+
 class CandidateSummarySerializer(serializers.Serializer):
     name = serializers.CharField()
     email = serializers.EmailField()

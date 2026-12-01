@@ -14,6 +14,13 @@ urlpatterns = [
     path("session/heartbeat/", views.HeartbeatView.as_view(), name="session-heartbeat"),
     path("session/submit/", views.SubmitView.as_view(), name="session-submit"),
     path("session/events/", views.EventsView.as_view(), name="session-events"),
+    path("session/videos/start/", views.VideoStartView.as_view(), name="session-video-start"),
+    path("session/videos/presign/", views.VideoPresignView.as_view(), name="session-video-presign"),
+    path(
+        "session/videos/<int:answer_id>/confirm/",
+        views.VideoConfirmView.as_view(),
+        name="session-video-confirm",
+    ),
     path(
         "assessments/<int:pk>/sessions/",
         views.AssessmentSessionListView.as_view(),
