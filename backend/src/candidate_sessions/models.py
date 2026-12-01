@@ -11,9 +11,12 @@ EVENT_WEIGHTS = {
     "contextmenu": 1,
     "typing_burst": 4,
     "fast_typing": 3,
-    "no_face": 0,
-    "multiple_faces": 0,
+    "no_face": 4,
+    "multiple_faces": 6,
+    "liveness_failed": 8,
 }
+
+LIVENESS_STEPS = ("blink", "turn_left", "turn_right", "open_mouth")
 
 HEARTBEAT_TIMEOUT_SECONDS = 60
 RISK_MEDIUM_THRESHOLD = 10
@@ -54,6 +57,7 @@ class CandidateSession(models.Model):
         related_name="+",
     )
     question_started_at = models.DateTimeField(null=True, blank=True)
+    recording_started_at = models.DateTimeField(null=True, blank=True)
     last_heartbeat_at = models.DateTimeField(null=True, blank=True)
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
@@ -78,6 +82,11 @@ class Answer(models.Model):
     locked_at = models.DateTimeField(null=True, blank=True)
     points_awarded = models.IntegerField(null=True, blank=True)
     is_correct = models.BooleanField(null=True, blank=True)
+    video_key = models.CharField(max_length=255, blank=True, default="")
+    video_duration = models.FloatField(null=True, blank=True)
+    video_size = models.PositiveBigIntegerField(null=True, blank=True)
+    video_upload_key = models.CharField(max_length=255, blank=True, default="")
+    video_presigned_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -105,3 +114,40 @@ class FraudEvent(models.Model):
 
     class Meta:
         ordering = ["ts", "id"]
+
+
+class LivenessChallenge(models.Model):
+    session = models.ForeignKey(
+        CandidateSession, on_delete=models.CASCADE, related_name="liveness_challenges"
+    )
+    steps = models.JSONField(default=list)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+
+class LivenessCheck(models.Model):
+    class Kind(models.TextChoices):
+        START = "start", "Start"
+        VIDEO_SECTION = "video_section", "Sekcja wideo"
+        CHALLENGE = "challenge", "Wyzwanie"
+
+    session = models.ForeignKey(
+        CandidateSession, on_delete=models.CASCADE, related_name="liveness_checks"
+    )
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    passed = models.BooleanField()
+    metrics = models.JSONField(default=dict)
+    challenge = models.ForeignKey(
+        LivenessChallenge, null=True, blank=True, on_delete=models.SET_NULL, related_name="checks"
+    )
+    challenge_steps = models.JSONField(default=list, blank=True)
+    steps_done = models.JSONField(default=list, blank=True)
+    screenshot_keys = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]

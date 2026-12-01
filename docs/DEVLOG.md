@@ -344,3 +344,35 @@ Weryfikacja (uruchomiona w `frontend/`):
 - `npx tsc --noEmit` — 0 błędów.
 - `npm run build` — build produkcyjny Vite zakończony powodzeniem.
 - Nie zweryfikowano: działania z fizyczną kamerą/mikrofonem, nagrywania `MediaRecorder` w żywej przeglądarce, pobierania modelu WASM/TFLite MediaPipe z sieci oraz integracji end-to-end z uruchomionym backendem Sprint 4.
+
+## 2026-12-01 — Sprint 4 backend: Storage, video upload API, liveness, and HR playback (cards 23, 24, 28)
+
+Cards:
+- Presigned URL do wysyłania wideo do MinIO (Presigned URLs for uploading video to MinIO)
+- Przechowywanie wyników liveness i zrzutów ekranu (Store liveness results and screenshots)
+- Odtwarzacz odpowiedzi wideo dla HR — backend API (Video answer player for HR — backend API)
+
+What was built and why:
+- **Storage service (`backend/src/storage/`)**: added `S3Storage` (boto3 s3v4 presigned PUT/GET when `MINIO_ENDPOINT` is set) and `LocalStorage` fallback (files under `MEDIA_ROOT/uploads/`, signed short-lived Django views at `PUT /api/storage/upload/<signed>/` and `GET /api/storage/download/<signed>/`). Both expose the same interface (`presign_put`, `presign_get`, `exists`, `size`, `delete`) so callers and tests work without Docker or network access. Added `boto3==1.38.29` to `backend/requirements.txt` and `MINIO_ACCESS_KEY`/`MINIO_SECRET_KEY` to `.env.example` and `docker-compose.yml`.
+- **Video upload & clock rules (`backend/src/candidate_sessions/`)**:
+  - Extended `CandidateSession` with `recording_started_at` and `Answer` with `video_key`, `video_duration`, `video_size`, `video_upload_key`, `video_presigned_at` (migration `0002`).
+  - Added `POST /api/session/videos/start/` (idempotent, starts the per-question timer for the current video question; before this call the clock stays frozen at `time_limit_seconds` and never auto-advances while the overall assessment timer still applies).
+  - Added `POST /api/session/videos/presign/` (enforces `video/webm` only, `size <= 100 MB` with 413, current video question only with 409, refuses after recording deadline with 409) and `POST /api/session/videos/{answer_id}/confirm/` (verifies object existence and size, idempotent, allows confirmation up to 60 s past the recording deadline while suppressing auto-advance for pending uploads; submitting a session with an unconfirmed upload leaves the question without video).
+- **Liveness & fraud weights**:
+  - Added `LivenessChallenge` and `LivenessCheck` models.
+  - Added `POST /api/session/liveness/challenge/` (3 random distinct steps from `blink`, `turn_left`, `turn_right`, `open_mouth`, 60 s TTL, single-use, order-checked), `POST /api/session/liveness/screenshot/presign/` (`image/jpeg`, `<= 2 MB`), and `POST /api/session/liveness/` (forces `passed=false` on invalid/expired/reused/out-of-order challenges and automatically records a `liveness_failed` fraud event with weight 8 on `passed=false`).
+  - Activated Sprint 4 fraud weights: `no_face=4`, `multiple_faces=6`, `liveness_failed=8`.
+- **HR endpoints & CORS**:
+  - Added `GET /api/answers/{id}/video-url/` (org-scoped JWT, returns presigned GET URL with 600 s TTL, 404 for other organizations or missing video).
+  - Extended `GET /api/sessions/{id}/` with `liveness[]` (including presigned `screenshot_urls`) and per-answer `id`, `video: {duration_seconds, size} | null`, and `variant_texts`.
+  - Added CORS preflight regression tests for `PUT` with `Content-Type` (`video/webm`, `image/jpeg`) on LocalStorage upload URLs and `POST` with `X-Session-Token` on Sprint 4 session endpoints.
+
+Files/modules touched: `backend/src/storage/*`, `backend/src/candidate_sessions/*`, `backend/src/base/settings.py`, `backend/src/base/urls.py`, `backend/requirements.txt`, `.env.example`, `docker-compose.yml`, `docs/ERD.md`, `docs/DEVLOG.md`.
+Commits: `a849e19`, `e3d04f6`, `67e9bb2`, `3b6c719`, `041e161`, `8a36648`.
+
+Verification (run in `backend/`):
+- `.venv/bin/python -m pytest -q` -> 191 passed (125 previously existing + 66 new across `storage/tests/` and `candidate_sessions/tests/`).
+- `.venv/bin/ruff check .` -> All checks passed.
+- `.venv/bin/ruff format --check .` -> all files formatted.
+- `DJANGO_DEBUG=1 .venv/bin/python src/manage.py makemigrations --check --dry-run` -> No changes detected.
+- Not run: live MinIO / PostgreSQL / Docker Compose stack (tests run against SQLite and `LocalStorage`).

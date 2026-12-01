@@ -1,7 +1,10 @@
+from datetime import timedelta
+
+from django.conf import settings
 from django.db.models import Prefetch
 from django.utils import timezone
 
-from assessments.models import Question
+from assessments.models import Question, Section
 
 from .models import (
     EVENT_WEIGHTS,
@@ -12,6 +15,10 @@ from .models import (
 )
 
 CLOSED_TYPES = (Question.Type.SINGLE, Question.Type.MULTIPLE)
+
+
+def is_video_question(question):
+    return question.type == Question.Type.VIDEO or question.section.kind == Section.Kind.VIDEO
 
 
 def flattened_questions(assessment):
@@ -39,13 +46,48 @@ def effective_time_limit_seconds(question):
 
 
 def time_left_seconds(session):
-    if session.current_question is None or session.question_started_at is None:
+    if session.current_question is None:
         return None
     limit = effective_time_limit_seconds(session.current_question)
     if limit is None:
         return None
+    if is_video_question(session.current_question):
+        if session.recording_started_at is None:
+            return limit
+        elapsed = (timezone.now() - session.recording_started_at).total_seconds()
+        return max(0, int(limit - elapsed))
+    if session.question_started_at is None:
+        return None
     elapsed = (timezone.now() - session.question_started_at).total_seconds()
     return max(0, int(limit - elapsed))
+
+
+def video_confirm_deadline(session, question):
+    if session.recording_started_at is None:
+        return None
+    limit = effective_time_limit_seconds(question)
+    if limit is None:
+        return None
+    return session.recording_started_at + timedelta(
+        seconds=limit + settings.VIDEO_UPLOAD_GRACE_SECONDS
+    )
+
+
+def has_pending_video_upload_in_grace(session, now=None):
+    question = session.current_question
+    if question is None or not is_video_question(question):
+        return False
+    try:
+        answer = session.answers.get(question=question)
+    except Answer.DoesNotExist:
+        return False
+    if not answer.video_upload_key or answer.video_key:
+        return False
+    grace_end = video_confirm_deadline(session, question)
+    if grace_end is None:
+        return True
+    now = now or timezone.now()
+    return now < grace_end
 
 
 def _next_question(session):
@@ -99,6 +141,7 @@ def finalize_session(session, final_status):
     _lock_current_answer(session)
     closed_points, closed_max_points = grade_closed_answers(session)
     session.current_question = None
+    session.recording_started_at = None
     session.status = final_status
     session.submitted_at = timezone.now()
     session.closed_points = closed_points
@@ -106,6 +149,7 @@ def finalize_session(session, final_status):
     session.save(
         update_fields=[
             "current_question",
+            "recording_started_at",
             "status",
             "submitted_at",
             "closed_points",
@@ -126,7 +170,8 @@ def advance_question(session):
         return
     session.current_question = nxt
     session.question_started_at = timezone.now()
-    session.save(update_fields=["current_question", "question_started_at"])
+    session.recording_started_at = None
+    session.save(update_fields=["current_question", "question_started_at", "recording_started_at"])
 
 
 def sync_session(session):
@@ -157,6 +202,8 @@ def sync_session(session):
 
     guard = 0
     while session.current_question is not None and time_left_seconds(session) == 0:
+        if has_pending_video_upload_in_grace(session, now=now):
+            break
         advance_question(session)
         guard += 1
         if guard > 1000 or session.status != CandidateSession.Status.IN_PROGRESS:
@@ -210,6 +257,15 @@ def saved_answer_payload(session):
         return None
     if answer.question.type in (Question.Type.SINGLE, Question.Type.MULTIPLE):
         return {"variant_ids": answer.variant_ids}
+    if is_video_question(answer.question):
+        if not answer.video_key:
+            return None
+        return {
+            "video": {
+                "duration_seconds": answer.video_duration,
+                "size": answer.video_size,
+            }
+        }
     return {"text": answer.text}
 
 
