@@ -9,7 +9,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RULES: MessageKey[] = ["candidate.rule.time", "candidate.rule.fullscreen", "candidate.rule.paste", "candidate.rule.video"];
 
 type Step = "welcome" | "form" | "device" | "rules";
-type DeviceState = "idle" | "checking" | "ok" | "error" | "skipped";
+type DeviceState = "idle" | "checking" | "ok" | "error" | "unsupported" | "skipped";
 
 export function CandidateStart({
   invite,
@@ -51,11 +51,20 @@ export function CandidateStart({
   }
 
   async function checkDevice() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setDeviceState("unsupported");
+      return;
+    }
     setDeviceState("checking");
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
       streamRef.current = stream;
-      if (videoRef.current) videoRef.current.srcObject = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
+      }
       setDeviceState("ok");
     } catch {
       setDeviceState("error");
@@ -136,6 +145,7 @@ export function CandidateStart({
         <video ref={videoRef} className="device-preview" autoPlay muted playsInline />
         {deviceState === "ok" && <span className="field-hint">{t("candidate.device.ok")}</span>}
         {deviceState === "error" && <div className="form-error">{t("candidate.device.error")}</div>}
+        {deviceState === "unsupported" && <div className="form-error">{t("candidate.device.unsupported")}</div>}
         {deviceState === "skipped" && <div className="form-warning">{t("candidate.device.skipWarning")}</div>}
         <div className="row gap-10">
           <button
@@ -144,7 +154,11 @@ export function CandidateStart({
             disabled={deviceState === "checking" || deviceState === "ok"}
             onClick={() => void checkDevice()}
           >
-            {deviceState === "checking" ? t("candidate.device.checking") : t("candidate.device.check")}
+            {deviceState === "checking"
+              ? t("candidate.device.checking")
+              : deviceState === "error"
+                ? t("candidate.device.retry")
+                : t("candidate.device.check")}
           </button>
           {deviceState !== "ok" && (
             <button type="button" className="btn btn-ghost" onClick={skipDevice}>
@@ -154,7 +168,7 @@ export function CandidateStart({
         </div>
         <button
           className="btn btn-mint btn-lg"
-          disabled={deviceState === "idle" || deviceState === "checking" || deviceState === "error"}
+          disabled={deviceState === "idle" || deviceState === "checking" || deviceState === "error" || deviceState === "unsupported"}
           onClick={() => setStep("rules")}
         >
           {t("candidate.device.continue")}
