@@ -22,6 +22,17 @@ urlpatterns = [
         name="session-video-confirm",
     ),
     path(
+        "session/liveness/challenge/",
+        views.LivenessChallengeView.as_view(),
+        name="session-liveness-challenge",
+    ),
+    path(
+        "session/liveness/screenshot/presign/",
+        views.LivenessScreenshotPresignView.as_view(),
+        name="session-liveness-screenshot-presign",
+    ),
+    path("session/liveness/", views.LivenessCheckView.as_view(), name="session-liveness"),
+    path(
         "assessments/<int:pk>/sessions/",
         views.AssessmentSessionListView.as_view(),
         name="assessment-session-list",

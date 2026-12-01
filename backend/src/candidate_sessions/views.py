@@ -1,3 +1,6 @@
+import random
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -13,13 +16,22 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from assessments.models import Assessment, Invitation
-from storage.backends import get_storage
+from storage.backends import get_storage, new_object_id
 
 from .authentication import HasSessionToken, SessionTokenAuthentication
-from .models import Answer, CandidateSession, FraudEvent
+from .models import (
+    LIVENESS_STEPS,
+    Answer,
+    CandidateSession,
+    FraudEvent,
+    LivenessChallenge,
+    LivenessCheck,
+)
 from .serializers import (
     AnswerSerializer,
     EventBatchSerializer,
+    LivenessCheckCreateSerializer,
+    LivenessScreenshotPresignSerializer,
     SessionDetailSerializer,
     SessionListSerializer,
     StartSessionSerializer,
@@ -346,6 +358,132 @@ class VideoConfirmView(APIView):
                 "duration_seconds": answer.video_duration,
                 "size": answer.video_size,
             }
+        )
+
+
+class LivenessChallengeView(APIView):
+    authentication_classes = [SessionTokenAuthentication]
+    permission_classes = [HasSessionToken]
+
+    def post(self, request):
+        session = request.auth
+        ttl = settings.LIVENESS_CHALLENGE_TTL_SECONDS
+        steps = random.sample(LIVENESS_STEPS, 3)
+        challenge = LivenessChallenge.objects.create(
+            session=session,
+            steps=steps,
+            expires_at=timezone.now() + timedelta(seconds=ttl),
+        )
+        return Response(
+            {
+                "challenge_id": challenge.id,
+                "steps": challenge.steps,
+                "expires_in": ttl,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class LivenessScreenshotPresignView(APIView):
+    authentication_classes = [SessionTokenAuthentication]
+    permission_classes = [HasSessionToken]
+
+    def post(self, request):
+        serializer = LivenessScreenshotPresignSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        kind = serializer.validated_data["kind"]
+        session = request.auth
+        key = f"liveness/{session.id}/{kind}-{new_object_id()}.jpg"
+        presigned = get_storage().presign_put(
+            key, "image/jpeg", settings.SCREENSHOT_MAX_UPLOAD_BYTES
+        )
+        return Response(
+            {
+                "upload_url": presigned["upload_url"],
+                "method": presigned["method"],
+                "headers": presigned["headers"],
+                "key": key,
+                "expires_in": presigned["expires_in"],
+            }
+        )
+
+
+class LivenessCheckView(APIView):
+    authentication_classes = [SessionTokenAuthentication]
+    permission_classes = [HasSessionToken]
+
+    def post(self, request):
+        session = request.auth
+        serializer = LivenessCheckCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        expected_prefix = f"liveness/{session.id}/"
+        screenshot_keys = data["screenshot_keys"]
+        for key in screenshot_keys:
+            if not key.startswith(expected_prefix) or ".." in key:
+                return Response(
+                    {"detail": "Nieprawidłowy klucz zrzutu ekranu."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        now = timezone.now()
+        kind = data["kind"]
+        passed = data["passed"]
+        challenge = None
+        challenge_steps = []
+        steps_done = data["steps_done"]
+
+        if kind == LivenessCheck.Kind.CHALLENGE:
+            challenge_id = data["challenge_id"]
+            if challenge_id is not None:
+                challenge = LivenessChallenge.objects.filter(
+                    pk=challenge_id, session=session
+                ).first()
+            if challenge is None:
+                passed = False
+            else:
+                challenge_steps = list(challenge.steps)
+                already_used = challenge.used_at is not None
+                expired = challenge.expires_at < now
+                steps_match = list(steps_done) == challenge_steps
+                if already_used or expired or not steps_match:
+                    passed = False
+                if not already_used:
+                    challenge.used_at = now
+                    challenge.save(update_fields=["used_at"])
+
+        check = LivenessCheck.objects.create(
+            session=session,
+            kind=kind,
+            passed=passed,
+            metrics=data["metrics"],
+            challenge=challenge,
+            challenge_steps=challenge_steps,
+            steps_done=steps_done,
+            screenshot_keys=screenshot_keys,
+        )
+
+        if not check.passed:
+            FraudEvent.objects.create(
+                session=session,
+                type="liveness_failed",
+                ts=now,
+                payload={"liveness_check_id": check.id, "kind": check.kind},
+                weight=event_weight("liveness_failed"),
+            )
+            recompute_risk(session)
+
+        return Response(
+            {
+                "id": check.id,
+                "kind": check.kind,
+                "passed": check.passed,
+                "metrics": check.metrics,
+                "challenge_steps": check.challenge_steps,
+                "created_at": check.created_at,
+            },
+            status=status.HTTP_201_CREATED,
         )
 
 

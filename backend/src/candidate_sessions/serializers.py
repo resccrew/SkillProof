@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import EVENT_WEIGHTS, Answer, CandidateSession, FraudEvent
+from .models import EVENT_WEIGHTS, Answer, CandidateSession, FraudEvent, LivenessCheck
 
 
 class StartSessionSerializer(serializers.Serializer):
@@ -41,6 +41,30 @@ class VideoPresignSerializer(serializers.Serializer):
 
 class VideoConfirmSerializer(serializers.Serializer):
     duration_seconds = serializers.FloatField(min_value=0)
+
+
+class LivenessScreenshotPresignSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=["start", "video"])
+
+
+class LivenessMetricsSerializer(serializers.Serializer):
+    no_face_ratio = serializers.FloatField(min_value=0.0, max_value=1.0)
+    max_faces = serializers.IntegerField(min_value=0)
+    blinks = serializers.IntegerField(min_value=0)
+    head_turns = serializers.IntegerField(min_value=0)
+
+
+class LivenessCheckCreateSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=LivenessCheck.Kind.choices)
+    passed = serializers.BooleanField()
+    metrics = LivenessMetricsSerializer()
+    challenge_id = serializers.IntegerField(required=False, allow_null=True, default=None)
+    steps_done = serializers.ListField(
+        child=serializers.CharField(max_length=32), required=False, default=list
+    )
+    screenshot_keys = serializers.ListField(
+        child=serializers.CharField(max_length=255), required=False, default=list
+    )
 
 
 class CandidateSummarySerializer(serializers.Serializer):
