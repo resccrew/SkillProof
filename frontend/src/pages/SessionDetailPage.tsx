@@ -141,7 +141,7 @@ export function SessionDetailPage() {
                   {ans.text && <p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{ans.text}</p>}
                   {!ans.text && ans.variant_ids.length > 0 && (
                     <span className="muted">
-                      {t("session.variantsSelected")}: {ans.variant_ids.join(", ")}
+                      {t("session.variantsSelected")}: {(ans.variant_texts?.length ? ans.variant_texts : ans.variant_ids).join(", ")}
                     </span>
                   )}
                   {!ans.text && ans.variant_ids.length === 0 && !hasVideo && (
