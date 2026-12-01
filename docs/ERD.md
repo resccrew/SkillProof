@@ -1,10 +1,11 @@
 # SkillProof — data model (ERD draft)
 
-Status: **updated with the Sprint 3 contract.** In code: `Organization`, `User`
+Status: **updated with the Sprint 4 contract.** In code: `Organization`, `User`
 (`backend/src/users`); `Candidate`, `Assessment`, `Section`, `Question`, `AnswerVariant`,
-`Invitation` (`backend/src/assessments`); `CandidateSession`, `Answer`, `FraudEvent`
-(`backend/src/candidate_sessions`).
-`VideoAnswer`, `Report` are still the plan for Sprints 4–5.
+`Invitation` (`backend/src/assessments`); `CandidateSession`, `Answer`, `FraudEvent`,
+`LivenessChallenge`, `LivenessCheck` (`backend/src/candidate_sessions`); object storage
+abstraction (`backend/src/storage`).
+`Report` is still the plan for Sprint 5.
 
 ```mermaid
 erDiagram
@@ -22,8 +23,9 @@ erDiagram
     CANDIDATE_SESSION ||--o{ ANSWER : records
     QUESTION ||--o{ ANSWER : "answered by"
     CANDIDATE_SESSION ||--o{ FRAUD_EVENT : logs
-    CANDIDATE_SESSION ||--o{ VIDEO_ANSWER : records
-    QUESTION ||--o{ VIDEO_ANSWER : "answered by"
+    CANDIDATE_SESSION ||--o{ LIVENESS_CHALLENGE : issues
+    CANDIDATE_SESSION ||--o{ LIVENESS_CHECK : records
+    LIVENESS_CHALLENGE ||--o{ LIVENESS_CHECK : verifies
     CANDIDATE_SESSION ||--o| REPORT : produces
 
     ORGANIZATION {
@@ -102,6 +104,7 @@ erDiagram
         enum status "in_progress | submitted | expired | interrupted"
         bigint current_question_id FK "nullable, null once finished"
         datetime question_started_at "nullable, server-side per-question timer anchor"
+        datetime recording_started_at "nullable, video question timer anchor (starts on /videos/start/)"
         datetime last_heartbeat_at "nullable, >=60s stale => interrupted"
         datetime started_at
         datetime submitted_at "nullable"
@@ -120,26 +123,42 @@ erDiagram
         datetime locked_at "nullable"
         int points_awarded "nullable, closed questions only"
         bool is_correct "nullable, closed questions only, never sent to the candidate"
+        string video_key "confirmed storage key videos/<session>/<answer>.webm"
+        float video_duration "nullable, seconds"
+        bigint video_size "nullable, bytes"
+        string video_upload_key "issued presigned key before confirm"
+        datetime video_presigned_at "nullable"
         datetime created_at
         datetime updated_at
     }
     FRAUD_EVENT {
         bigint id PK
         bigint session_id FK
-        string type "tab_hidden | window_blur | fullscreen_exit | paste | copy | contextmenu | typing_burst | fast_typing | no_face | multiple_faces"
-        datetime ts "candidate-reported, from the batch payload"
+        string type "tab_hidden | window_blur | fullscreen_exit | paste | copy | contextmenu | typing_burst | fast_typing | no_face | multiple_faces | liveness_failed"
+        datetime ts "candidate-reported or server-generated on liveness failure"
         json payload
         int weight "resolved server-side from type at write time"
         datetime created_at
     }
-    VIDEO_ANSWER {
+    LIVENESS_CHALLENGE {
         bigint id PK
         bigint session_id FK
-        bigint question_id FK
-        string object_key "MinIO"
-        int duration_seconds
-        json liveness "face, single face, blink, head turn"
-        string screenshot_key
+        json steps "3 random distinct from blink/turn_left/turn_right/open_mouth"
+        datetime expires_at "60s TTL"
+        datetime used_at "nullable, single-use"
+        datetime created_at
+    }
+    LIVENESS_CHECK {
+        bigint id PK
+        bigint session_id FK
+        enum kind "start | video_section | challenge"
+        bool passed "forced false when challenge invalid"
+        json metrics "{no_face_ratio, max_faces, blinks, head_turns}"
+        bigint challenge_id FK "nullable"
+        json challenge_steps "issued steps snapshot"
+        json steps_done
+        json screenshot_keys "liveness/<session>/*.jpg"
+        datetime created_at
     }
     REPORT {
         bigint id PK
@@ -162,7 +181,18 @@ erDiagram
   query is scoped by `organization`, so HR members of the same organization see each other's
   assessments, invitations and candidates, while other organizations get 404. `Candidate`
   uniqueness moved from `(owner, email)` to `(organization, email)`.
-- **Video storage.** Videos live in MinIO. The DB keeps only object keys, and uploads use presigned URLs (Sprint 4).
+- **Video storage & liveness (Sprint 4 decision).** Instead of a separate `VIDEO_ANSWER` table,
+  video metadata (`video_key`, `video_duration`, `video_size`, `video_upload_key`,
+  `video_presigned_at`) lives directly on `Answer`, keeping one answer row per `(session, question)`.
+  Object storage is abstracted behind `S3Storage` (MinIO via `boto3`, active when `MINIO_ENDPOINT`
+  is set) and `LocalStorage` (files under `MEDIA_ROOT/uploads/` served via signed short-lived Django
+  views) with an identical interface.
+  For video questions, the per-question timer stays frozen until `POST /api/session/videos/start/`
+  sets `CandidateSession.recording_started_at`; an already presigned upload can still be confirmed
+  up to 60 s past the recording deadline without auto-advancing the question.
+  `LivenessChallenge` stores server-generated 3-step challenges (60 s TTL, single-use, order-checked),
+  and `LivenessCheck` stores metrics, outcome, and screenshot keys. Any check saved with
+  `passed=false` also records a `liveness_failed` fraud event (weight 8) server-side.
 - **GDPR.** Candidate data, sessions, answers and videos are deleted after the retention
   period and on request (Sprint 6). Keep foreign keys on cascade so deletion stays simple.
 - **Invitation vs CandidateSession (Sprint 2 decision).** The invite token lives on `Invitation`,
