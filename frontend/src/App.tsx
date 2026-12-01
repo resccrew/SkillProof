@@ -10,6 +10,7 @@ import { CandidateReportPage } from "./pages/CandidateReportPage";
 import { InvitationsPage } from "./pages/InvitationsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { SessionDetailPage } from "./pages/SessionDetailPage";
 
 function RequireAuth({ children }: { children: JSX.Element }) {
   const { user, loading } = useAuth();
@@ -42,6 +43,7 @@ export default function App() {
         <Route path="/assessments/:id/edit" element={<AssessmentBuilderPage />} />
         <Route path="/assessments/:id/invitations" element={<AssessmentInvitationsPage />} />
         <Route path="/invitations" element={<InvitationsPage />} />
+        <Route path="/sessions/:id" element={<SessionDetailPage />} />
         <Route path="/reports/:id" element={<CandidateReportPage />} />
       </Route>
       <Route path="*" element={<NotFound />} />

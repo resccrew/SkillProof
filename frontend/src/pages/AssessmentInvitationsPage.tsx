@@ -8,6 +8,7 @@ import {
   DEFAULT_EXPIRES_IN_DAYS,
   type Invitation,
 } from "../api/assessments";
+import { hrSessionsApi } from "../api/hrSessions";
 import { validateExpiresInDays } from "../api/validation";
 import { FieldError } from "../components/FieldError";
 import { InvitationRow } from "../components/InvitationRow";
@@ -20,6 +21,7 @@ export function AssessmentInvitationsPage() {
   const id = Number(useParams().id);
   const [title, setTitle] = useState("");
   const [items, setItems] = useState<Invitation[]>([]);
+  const [sessionByEmail, setSessionByEmail] = useState<Record<string, number>>({});
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [expiresInDays, setExpiresInDays] = useState(DEFAULT_EXPIRES_IN_DAYS);
@@ -30,10 +32,19 @@ export function AssessmentInvitationsPage() {
   const [loadError, setLoadError] = useState(false);
 
   const load = useCallback(async () => {
-    const [a, inv] = await Promise.all([assessmentsApi.get(id), invitationsApi.listForAssessment(id)]);
+    const [a, inv, sess] = await Promise.all([
+      assessmentsApi.get(id),
+      invitationsApi.listForAssessment(id),
+      hrSessionsApi.listForAssessment(id),
+    ]);
     if (!a.ok || !inv.ok) return setLoadError(true);
     setTitle(a.data.title);
     setItems(unwrap(inv.data));
+    if (sess.ok) {
+      const map: Record<string, number> = {};
+      for (const s of sess.data) map[s.candidate.email.toLowerCase()] = s.id;
+      setSessionByEmail(map);
+    }
   }, [id]);
 
   useEffect(() => {
@@ -125,7 +136,12 @@ export function AssessmentInvitationsPage() {
       <div className="panel">
         {items.length === 0 && <div className="panel-body muted">{t("invite.empty")}</div>}
         {items.map((inv) => (
-          <InvitationRow key={inv.id} invitation={inv} onResent={updateItem} />
+          <InvitationRow
+            key={inv.id}
+            invitation={inv}
+            sessionId={sessionByEmail[inv.candidate.email.toLowerCase()] ?? null}
+            onResent={updateItem}
+          />
         ))}
       </div>
     </div>

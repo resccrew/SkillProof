@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { invitationsApi, type Invitation } from "../api/assessments";
 import { useI18n } from "../i18n";
 import type { MessageKey } from "../i18n/pl";
@@ -8,16 +9,19 @@ import { StatusPill } from "./StatusPill";
 export function InvitationRow({
   invitation,
   showAssessment = false,
+  sessionId,
   onResent,
 }: {
   invitation: Invitation;
   showAssessment?: boolean;
+  sessionId?: number | null;
   onResent?: (updated: Invitation) => void;
 }) {
   const { lang, t } = useI18n();
   const { candidate } = invitation;
   const expires = new Date(invitation.expires_at).toLocaleDateString(lang === "pl" ? "pl-PL" : "en-GB");
   const [resendState, setResendState] = useState<"idle" | "busy" | "ok" | "error">("idle");
+  const resolvedSessionId = invitation.session_id ?? sessionId ?? null;
 
   async function resend() {
     setResendState("busy");
@@ -48,6 +52,11 @@ export function InvitationRow({
         )}
         <RiskPill risk={invitation.risk_level} />
         <StatusPill status={invitation.status} />
+        {resolvedSessionId != null && (
+          <Link className="btn btn-ghost btn-sm" to={`/sessions/${resolvedSessionId}`}>
+            {t("candidates.viewSession")}
+          </Link>
+        )}
         <button className="btn btn-ghost btn-sm" disabled={resendState === "busy"} onClick={() => void resend()}>
           {t("invite.resend")}
         </button>

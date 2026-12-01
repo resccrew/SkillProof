@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invitationsApi, type Invitation, type InvitationStatus } from "../api/assessments";
+import { hrSessionsApi } from "../api/hrSessions";
 import { filterByStatus, STATUS_FILTERS } from "../api/invitationFilters";
 import { InvitationRow } from "../components/InvitationRow";
 import { useI18n } from "../i18n";
@@ -9,6 +10,7 @@ export function InvitationsPage() {
   const [status, setStatus] = useState<InvitationStatus | "">("");
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<Invitation[]>([]);
+  const [sessionIds, setSessionIds] = useState<Record<string, number>>({});
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -16,15 +18,41 @@ export function InvitationsPage() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    void invitationsApi.list({ status, page }).then((res) => {
+    void invitationsApi.list({ status, page }).then(async (res) => {
       if (cancelled) return;
       setLoading(false);
       if (!res.ok) return setError(true);
       setError(false);
       // Server already filters by ?status=; filterByStatus is a defensive no-op pass
       // that also lets the UI work if the backend ever returns an unfiltered page.
-      setItems(filterByStatus(res.data.results, status));
+      const rows = filterByStatus(res.data.results, status);
+      setItems(rows);
       setHasNext(res.data.next !== null);
+
+      // Resolve session IDs from /assessments/{id}/sessions/ when invitations omit session_id.
+      const missingAssessmentIds = Array.from(
+        new Set(
+          rows
+            .filter((r) => r.session_status && r.session_id == null && r.assessment_id != null)
+            .map((r) => r.assessment_id as number),
+        ),
+      );
+      if (missingAssessmentIds.length === 0) {
+        setSessionIds({});
+        return;
+      }
+      const lookups = await Promise.all(
+        missingAssessmentIds.map(async (aid) => ({ aid, res: await hrSessionsApi.listForAssessment(aid) })),
+      );
+      if (cancelled) return;
+      const map: Record<string, number> = {};
+      for (const { aid, res: sRes } of lookups) {
+        if (!sRes.ok) continue;
+        for (const s of sRes.data) {
+          map[`${aid}:${s.candidate.email.toLowerCase()}`] = s.id;
+        }
+      }
+      setSessionIds(map);
     });
     return () => {
       cancelled = true;
@@ -62,9 +90,21 @@ export function InvitationsPage() {
         {loading && <div className="panel-body muted">{t("common.loading")}</div>}
         {!loading && items.length === 0 && <div className="panel-body muted">{t("invite.empty")}</div>}
         {!loading &&
-          items.map((inv) => (
-            <InvitationRow key={inv.id} invitation={inv} showAssessment onResent={updateItem} />
-          ))}
+          items.map((inv) => {
+            const fallbackSid =
+              inv.assessment_id != null
+                ? sessionIds[`${inv.assessment_id}:${inv.candidate.email.toLowerCase()}`] ?? null
+                : null;
+            return (
+              <InvitationRow
+                key={inv.id}
+                invitation={inv}
+                showAssessment
+                sessionId={fallbackSid}
+                onResent={updateItem}
+              />
+            );
+          })}
       </div>
       {(page > 1 || hasNext) && (
         <div className="row gap-10">
