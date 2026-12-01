@@ -376,3 +376,20 @@ Verification (run in `backend/`):
 - `.venv/bin/ruff format --check .` -> all files formatted.
 - `DJANGO_DEBUG=1 .venv/bin/python src/manage.py makemigrations --check --dry-run` -> No changes detected.
 - Not run: live MinIO / PostgreSQL / Docker Compose stack (tests run against SQLite and `LocalStorage`).
+
+## 2026-12-01 — Sprint 4: zegar pytania wideo (branch VH-27-video-clock-start)
+
+Problem znaleziony w ręcznym przejściu testu: przy limicie 20 s nagranie nie zatrzymywało się samo (doszło do 0:35), a pytanie nie kończyło się automatycznie.
+
+Przyczyna: backend (poprawka nr 1 w `docs/API.md`) liczy czas pytania wideo dopiero po `POST /api/session/videos/start/`, ale frontend nigdy nie wywoływał tego endpointu. Serwer zwracał przy każdym heartbeat pełny limit (20 s), a klient przy każdej synchronizacji odnawiał termin.
+
+Zmiany:
+- `sessionApi.startVideo` w `frontend/src/api/session.ts`.
+- `VideoQuestionView` wywołuje `onRecordingStart` w chwili startu nagrywania; `CandidateRunner` wysyła wtedy `videos/start` i ustawia termin z odpowiedzi serwera.
+- Do startu nagrywania zegar pytania wideo stoi także po stronie klienta (liveness i czas na przygotowanie nie zużywają limitu).
+- Test jednostkowy `sessionApi.startVideo` (metoda, ścieżka, nagłówek `X-Session-Token`, treść).
+
+Weryfikacja:
+- `npm test` -> 186 testów przeszło; `tsc --noEmit` i eslint bez błędów.
+- Przejście w przeglądarce z podstawioną kamerą (bez twarzy): zegar stoi na 0:20 podczas przygotowania, od startu nagrywania liczy w dół, nagrywanie zatrzymuje się przy 0:01, komunikat „Nagranie wideo zostało zapisane”, test kończy się automatycznie.
+- Nie zweryfikowano: prawdziwa kamera i rozpoznawanie twarzy (MediaPipe) przy prawdziwej twarzy.

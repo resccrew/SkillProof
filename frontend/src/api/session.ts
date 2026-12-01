@@ -163,6 +163,12 @@ export const sessionApi = {
       method: "POST",
       body: JSON.stringify({ events }),
     }),
+  /** Starts the server-side recording clock of the current video question (idempotent). */
+  startVideo: (sessionToken: string, payload: { question_id: number }) =>
+    sessionFetch<SessionState>("/session/videos/start/", sessionToken, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   presignVideo: (sessionToken: string, payload: { question_id: number; content_type: string; size: number }) =>
     sessionFetch<VideoPresignResponse>("/session/videos/presign/", sessionToken, {
       method: "POST",

@@ -43,6 +43,8 @@ export function CandidateRunner({ sessionToken, initial }: { sessionToken: strin
   const [modelError, setModelError] = useState(false);
   const [challengedSections, setChallengedSections] = useState<Record<number, boolean>>({});
   const [videoBusy, setVideoBusy] = useState(false);
+  // The video question clock stays frozen (server and client) until recording starts.
+  const videoClockStartedRef = useRef<number | null>(null);
 
   const bgVideoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -315,13 +317,15 @@ export function CandidateRunner({ sessionToken, initial }: { sessionToken: strin
   useEffect(() => {
     if (finished || !session.current?.question) return;
     const id = setInterval(() => {
+      const qid = session.current?.question?.id ?? null;
+      if (isVideoQuestion && videoClockStartedRef.current !== qid) return;
       const left = secondsUntil(deadline);
       setRemaining(left);
       if (left <= 0 && !videoBusy) void advance();
     }, 1000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deadline, finished, session.current?.question?.id, videoBusy]);
+  }, [deadline, finished, session.current?.question?.id, videoBusy, isVideoQuestion]);
 
   // Reset per-question state (typing analysis, answer draft) when the question changes.
   useEffect(() => {
@@ -349,6 +353,14 @@ export function CandidateRunner({ sessionToken, initial }: { sessionToken: strin
     setSession(next);
     setRemaining(next.current.time_left_seconds);
     setDeadline(deadlineFrom(next.current.time_left_seconds));
+  }
+
+  async function startVideoClock(questionId: number) {
+    const res = await sessionApi.startVideo(sessionToken, { question_id: questionId });
+    if (!res.ok || !res.data.current) return;
+    videoClockStartedRef.current = questionId;
+    setRemaining(res.data.current.time_left_seconds);
+    setDeadline(deadlineFrom(res.data.current.time_left_seconds));
   }
 
   function selectSingle(variantId: number) {
@@ -465,6 +477,7 @@ export function CandidateRunner({ sessionToken, initial }: { sessionToken: strin
                   onRetryCamera={() => void acquireCamera()}
                   onFraudEvent={pushFraudEvent}
                   onBusyChange={setVideoBusy}
+                  onRecordingStart={() => void startVideoClock(question.id)}
                 />
               )}
               {saveError && <span className="field-error">{t("candidate.runner.saveError")}</span>}
