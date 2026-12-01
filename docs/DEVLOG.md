@@ -318,3 +318,29 @@ Known gaps / follow-ups:
 ## Sprint 3 fix: CORS header for candidate sessions
 - Found during a browser run against the live backend: the browser blocked `X-Session-Token` (not in the CORS allow-list), so autosave, resume and event batches never reached the server. API tests with a Python client did not show it.
 - Fix: `CORS_ALLOW_HEADERS` extends the defaults with `x-session-token`; regression test `test_preflight_allows_session_token_header`.
+
+## 2026-12-01 — Sprint 4: Frontend wideo, liveness (MediaPipe) i podgląd sesji HR (cards 25–28)
+
+Karty:
+- Jako kandydat nagrywam odpowiedź wideo na czas (Candidate: record a timed video answer)
+- Liveness na MediaPipe: twarz, jedna twarz, mrugnięcie, obrót (Liveness via MediaPipe: face detection, single face, blink, head turn)
+- Losowe wyzwanie liveness przed częścią wideo (Random liveness challenge before the video section)
+- Odtwarzacz odpowiedzi wideo dla HR (Video answer player for HR)
+
+Co zaimplementowano i decyzje projektowe:
+- Czysta logika liveness i retry została wydzielona do osobnych modułów bez zależności od kamery ani WASM (`frontend/src/candidate/retry.ts`, `frontend/src/candidate/liveness/{blink,headTurn,mouth,faceAggregate,faceResult,challenge,evaluate}.ts`), co pozwala testować detekcję mrugnięć (blendshapes `eyeBlinkLeft`/`eyeBlinkRight`), obrót głowy (yaw z landmarków nosa i policzków), otwarcie ust (`jawOpen`), agregację klatek (`no_face_ratio`, `max_faces` oraz zdarzenia krawędziowe `no_face`/`multiple_faces`), walidację kolejności kroków wyzwania i backoff dla uploadu w Vitest.
+- Dodano klienta `@mediapipe/tasks-vision` z leniwym ładowaniem `FaceLandmarker` (`frontend/src/candidate/liveness/faceLandmarker.ts`), konfigurowalnym URL modelu przez `VITE_FACE_MODEL_URL` (z domyślnym modelem float16) i fallbackiem GPU -> CPU. Błąd ładowania modelu lub odmowa dostępu do kamery nie blokują testu — wyświetlane są stany ostrzegawcze i możliwość kontynuacji.
+- Rozszerzono warstwę API (`frontend/src/api/session.ts`, `frontend/src/api/hrSessions.ts`, `frontend/src/api/assessments.ts`) o presign/confirm wideo, wyzwanie liveness, presign/upload zrzutów JPEG, zapis wyników liveness, szczegóły sesji HR oraz podpisane URL wideo (`/api/answers/{id}/video-url/`). Relatywne ścieżki z `LocalStorage` są rozwiązywane względem originu `VITE_API_URL`.
+- Usprawniono krok sprawdzenia kamery w `CandidateStart.tsx` (podgląd `getUserMedia` z obsługą braku API, ponowienia próby i pominięcia).
+- W `CandidateRunner.tsx`, `LivenessChallenge.tsx` i `VideoQuestionView.tsx` zaimplementowano: początkowy check liveness na starcie testu wraz ze zrzutem `start`, pasywny monitoring `no_face`/`multiple_faces`, losowe 3-krokowe wyzwanie przed sekcją wideo, odliczanie przygotowania (10 s), nagrywanie `MediaRecorder` WebM z widocznym licznikiem i automatycznym zatrzymaniem przed końcem czasu pytania, upload z retry/exponential backoff (do 3 prób) i confirm.
+- Dla HR dodano trasę `/sessions/:id` (`SessionDetailPage.tsx`) z odpowiedziami, komponentem `VideoPlayer.tsx` obok pytań wideo (pobieranie podpisanego URL i odświeżanie linku), sekcją wyników liveness ze zrzutami ekranu oraz dziennikiem zdarzeń antyfraudowych. Dodano link do sesji na liście kandydatów (`/invitations` i `/assessments/:id/invitations`, z fallbackiem mapowania sesji po `/assessments/{id}/sessions/`, jeśli lista zaproszeń nie zwraca `session_id`).
+- Dodano tłumaczenia `pl`/`en` oraz style oparte na `tokens.css` w `frontend/src/styles/app.css`.
+
+Pliki dotknięte: `frontend/package.json`, `frontend/package-lock.json`, `frontend/src/api/{session,session.test,hrSessions,assessments}.ts`, `frontend/src/candidate/{retry,retry.test}.ts`, `frontend/src/candidate/liveness/*`, `frontend/src/candidate/{CandidateStart,CandidateRunner,LivenessChallenge,VideoQuestionView}.tsx`, `frontend/src/components/{VideoPlayer,VideoPlayer.test,InvitationRow}.tsx`, `frontend/src/pages/{SessionDetailPage,InvitationsPage,AssessmentInvitationsPage}.tsx`, `frontend/src/App.tsx`, `frontend/src/i18n/{pl,en}.ts`, `frontend/src/styles/app.css`.
+
+Weryfikacja (uruchomiona w `frontend/`):
+- `npm run lint` — 0 błędów (3 wcześniejsze ostrzeżenia `react-refresh/only-export-components`).
+- `npm test` — 22 pliki testowe, 185 testów przeszło (w tym 73 nowe testy dla modułów liveness, retry, uploadu i `VideoPlayer`).
+- `npx tsc --noEmit` — 0 błędów.
+- `npm run build` — build produkcyjny Vite zakończony powodzeniem.
+- Nie zweryfikowano: działania z fizyczną kamerą/mikrofonem, nagrywania `MediaRecorder` w żywej przeglądarce, pobierania modelu WASM/TFLite MediaPipe z sieci oraz integracji end-to-end z uruchomionym backendem Sprint 4.
