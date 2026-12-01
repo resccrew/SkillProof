@@ -38,4 +38,7 @@ urlpatterns = [
         name="assessment-session-list",
     ),
     path("sessions/<int:pk>/", views.SessionDetailView.as_view(), name="session-detail"),
+    path(
+        "answers/<int:pk>/video-url/", views.AnswerVideoUrlView.as_view(), name="answer-video-url"
+    ),
 ]

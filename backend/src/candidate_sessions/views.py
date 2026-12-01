@@ -506,6 +506,22 @@ class SessionDetailView(generics.RetrieveAPIView):
     serializer_class = SessionDetailSerializer
 
     def get_queryset(self):
-        return CandidateSession.objects.filter(
-            invitation__assessment__organization=self.request.user.organization
-        ).select_related("invitation__candidate", "invitation__assessment")
+        return (
+            CandidateSession.objects.filter(
+                invitation__assessment__organization=self.request.user.organization
+            )
+            .select_related("invitation__candidate", "invitation__assessment")
+            .prefetch_related("answers__question__variants", "events", "liveness_checks")
+        )
+
+
+class AnswerVideoUrlView(APIView):
+    def get(self, request, pk):
+        answer = get_object_or_404(
+            Answer,
+            pk=pk,
+            session__invitation__assessment__organization=request.user.organization,
+        )
+        if not answer.video_key:
+            return Response({"detail": "Brak nagrania wideo."}, status=status.HTTP_404_NOT_FOUND)
+        return Response(get_storage().presign_get(answer.video_key, ttl=600))
