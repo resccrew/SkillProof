@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveUploadUrl, uploadBlobWithRetry } from "./session";
+import { resolveUploadUrl, sessionApi, uploadBlobWithRetry } from "./session";
 
 describe("resolveUploadUrl", () => {
   it("keeps absolute http(s) URLs unchanged", () => {
@@ -63,5 +63,29 @@ describe("uploadBlobWithRetry", () => {
 
     expect(res).toEqual({ ok: false, status: 0, attempts: 3 });
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("sessionApi.startVideo", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("POSTs the question id with the session token to /session/videos/start/", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "in_progress", current: { time_left_seconds: 20 } }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await sessionApi.startVideo("tok", { question_id: 9 });
+
+    expect(res.ok).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain("/session/videos/start/");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ question_id: 9 });
+    expect((init.headers as Headers).get("X-Session-Token")).toBe("tok");
   });
 });

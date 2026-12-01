@@ -32,6 +32,7 @@ export function VideoQuestionView({
   onRetryCamera,
   onFraudEvent,
   onBusyChange,
+  onRecordingStart,
 }: {
   sessionToken: string;
   question: SessionQuestion;
@@ -43,6 +44,8 @@ export function VideoQuestionView({
   onRetryCamera: () => void;
   onFraudEvent: (event: FraudEventInput) => void;
   onBusyChange: (busy: boolean) => void;
+  /** Called when recording begins, so the runner can start the server clock. */
+  onRecordingStart?: () => void;
 }) {
   const { t } = useI18n();
   const initialPrep = remainingSeconds > 15 ? PREP_SECONDS : Math.max(0, Math.min(5, remainingSeconds - 3));
@@ -243,6 +246,7 @@ export function VideoQuestionView({
     chunksRef.current = [];
     recordStartMsRef.current = Date.now();
     setElapsedSeconds(0);
+    onRecordingStart?.();
 
     let recorder: MediaRecorder;
     try {
