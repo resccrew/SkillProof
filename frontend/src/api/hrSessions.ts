@@ -28,6 +28,7 @@ export type HrSessionAnswer = {
   type: "single" | "multiple" | "open" | "video" | string;
   text: string;
   variant_ids: number[];
+  variant_texts?: string[];
   points_awarded: number | null;
   max_points: number;
   video?: HrAnswerVideoMeta | null;
